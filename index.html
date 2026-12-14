@@ -2,28 +2,132 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Repair Bench</title>
 <style>
-  body { margin: 0; display: flex; height: 100vh; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  :root {
+    /* Graphite ramp, one accent, semantic tones. */
+    --bg: #0e1014; --surface: #15181d; --raised: #1c2027; --raised-2: #232832;
+    --line: rgba(230, 237, 243, 0.08); --line-2: rgba(230, 237, 243, 0.14);
+    --text: #e6edf3; --text-2: #9aa4b2; --text-3: #6b7480;
+    --accent: #22d3ee; --accent-ink: #062a33;
+    --ok: #3fb97a; --ok-bg: rgba(63, 185, 122, 0.1); --warn: #e0a43a; --warn-bg: rgba(224, 164, 58, 0.1);
+    --k-out: #4f9dff; --k-wait: #e0a43a; --k-in: #3fb97a; --k-sense: #a78bfa;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; display: flex; height: 100vh; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 400 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- scene ---- */
   #view { flex: 1; position: relative; overflow: hidden; }
-  #status { position: absolute; top: 10px; left: 12px; background: #000a; padding: 6px 10px; border-radius: 6px; font-size: 13px; pointer-events: none; z-index: 2; }
+  #status { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none;
+    padding: 8px 12px; border-radius: 10px; background: rgba(21, 24, 29, 0.88); border: 1px solid var(--line);
+    color: var(--text-2); font-size: 13px; white-space: nowrap; transition: color 120ms var(--ease), border-color 120ms var(--ease); }
+  #status.active { color: var(--text); border-color: rgba(34, 211, 238, 0.4); }
   .labels { position: absolute; top: 0; left: 0; pointer-events: none; }
-  .pin { font: 11px sans-serif; color: #fff; background: #000a; padding: 1px 4px; border-radius: 3px; }
-  .part { font: bold 12px sans-serif; color: #ffd; background: #0007; padding: 2px 6px; border-radius: 4px; }
-  .hovertag { position: absolute; z-index: 3; pointer-events: none; font: 600 12px system-ui, sans-serif; color: #e6f6ff; background: #0b1220e6; border: 1px solid #22d3ee66; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
-  #panel { width: 340px; padding: 16px; overflow: auto; background: #1b1f27; box-sizing: border-box; }
-  h1 { font-size: 20px; margin: 0 0 8px; }
-  h2 { font-size: 14px; margin: 16px 0 6px; color: #9ab; text-transform: uppercase; letter-spacing: .05em; }
-  button { font: inherit; cursor: pointer; border: 1px solid #456; background: #2a3240; color: #eee; border-radius: 6px; padding: 6px 10px; }
-  button:hover { background: #34405a; }
-  button[aria-pressed="true"] { background: #2e86de; border-color: #2e86de; }
-  #palette button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
-  #program { padding-left: 22px; margin: 0; min-height: 24px; }
-  #program li { margin-bottom: 4px; }
-  #program li button { padding: 0 6px; margin-left: 6px; }
-  #power { width: 100%; font-size: 18px; padding: 10px; margin-top: 16px; background: #c0392b; border-color: #c0392b; }
-  #result { margin-top: 12px; font-size: 15px; min-height: 22px; }
-  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pin { font: 500 11px/1 var(--mono); color: var(--text); background: rgba(14, 16, 20, 0.84); border: 1px solid var(--line);
+    padding: 3px 4px; border-radius: 4px; }
+  .part { font: 500 12px/1 system-ui, sans-serif; color: var(--text); background: rgba(14, 16, 20, 0.78); border: 1px solid var(--line);
+    padding: 4px 8px; border-radius: 6px; }
+  .hovertag { position: absolute; z-index: 3; pointer-events: none; font: 500 12px/1 var(--mono); color: var(--text);
+    background: var(--raised); border: 1px solid var(--line-2); padding: 6px 8px; border-radius: 6px; white-space: nowrap; }
+
+  #tip { position: absolute; left: 24px; bottom: 24px; z-index: 4; width: 320px; padding: 20px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    animation: rise 200ms var(--ease) both; }
+  #tip h3 { margin: 0 0 12px; font-size: 15px; font-weight: 500; }
+  #tip ol { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 8px; }
+  #tip li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; color: var(--text-2); }
+  #tip li b { font: 500 12px/20px var(--mono); color: var(--accent); }
+  #tip p { margin: 0 0 16px; color: var(--text-3); font-size: 13px; }
+
+  /* ---- panel ---- */
+  #panel { width: 380px; flex: none; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); }
+  .scroll { flex: 1; overflow-y: auto; padding: 20px 20px 24px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  header .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--raised); color: var(--accent); border: 1px solid var(--line); }
+  header .name { font-size: 15px; font-weight: 600; }
+  header .sub { font-size: 12px; color: var(--text-3); }
+  header .progress { margin-left: auto; font: 500 12px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+  .led { width: 8px; height: 8px; border-radius: 4px; flex: none; background: #3a404a; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
+  .led.on { background: var(--ok); }
+  .led.cur { background: var(--accent); }
+
+  #levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
+  .lvl { text-align: left; padding: 12px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line);
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease); }
+  .lvl:hover { background: var(--raised-2); }
+  .lvl[aria-current="true"] { border-color: rgba(34, 211, 238, 0.45); background: var(--raised-2); }
+  .lvl .top { display: flex; align-items: center; justify-content: space-between; font: 500 11px var(--mono); color: var(--text-3); margin-bottom: 4px; }
+  .lvl .t { font-weight: 500; font-size: 13px; }
+
+  .mission { padding: 16px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); margin-bottom: 24px; }
+  .eyebrow { font-size: 12px; color: var(--text-3); margin-bottom: 4px; }
+  .mission .t { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
+  .mission p { margin: 0; color: var(--text-2); }
+
+  .sec { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; }
+  .sec h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .sec span { font: 400 12px var(--mono); color: var(--text-3); }
+
+  #palette { display: grid; gap: 4px; margin-bottom: 24px; }
+  .chip { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 8px 12px; text-align: left;
+    border-radius: 8px; background: transparent; border: 1px solid var(--line); color: var(--text);
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 120ms var(--ease); }
+  .chip:hover { background: var(--raised); border-color: var(--line-2); }
+  .chip:active { transform: scale(0.98); }
+  .chip .plus { margin-left: auto; color: var(--text-3); }
+  .dot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+  .k-out { background: var(--k-out); } .k-wait { background: var(--k-wait); } .k-in { background: var(--k-in); } .k-sense { background: var(--k-sense); }
+
+  #program { list-style: none; margin: 0 0 8px; padding: 4px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); min-height: 52px; }
+  #program li { display: grid; grid-template-columns: 24px 8px 1fr 28px; align-items: center; gap: 10px; min-height: 36px; padding: 4px 4px 4px 8px; border-radius: 8px; }
+  #program li + li { margin-top: 2px; }
+  #program li.new { animation: rise 200ms var(--ease) both; }
+  #program .n { font: 400 12px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  #program .rm { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--text-3); transition: background-color 120ms var(--ease), color 120ms var(--ease); }
+  #program .rm:hover { background: var(--raised); color: var(--text); }
+  #program .empty { display: block; padding: 12px; color: var(--text-3); font-size: 13px; }
+  .quiet { display: flex; gap: 16px; margin-bottom: 24px; }
+  .quiet button { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 13px; color: var(--text-3); transition: color 120ms var(--ease); }
+  .quiet button:hover { color: var(--text); }
+
+  #power { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 48px; border-radius: 10px;
+    background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 600; transition: background-color 120ms var(--ease), transform 120ms var(--ease); }
+  #power:hover { background: #4ddcf1; }
+  #power:active { transform: scale(0.98); }
+  #power .led { background: rgba(6, 42, 51, 0.35); box-shadow: none; }
+  #power.live .led { background: #0b6b3a; box-shadow: 0 0 0 2px rgba(6, 42, 51, 0.15); }
+
+  #result { margin-top: 12px; }
+  #result:empty { display: none; }
+  .card { display: grid; grid-template-columns: 16px 1fr; gap: 4px 10px; padding: 16px; border-radius: 12px; border: 1px solid; animation: rise 200ms var(--ease) both; }
+  .card.ok { background: var(--ok-bg); border-color: rgba(63, 185, 122, 0.35); }
+  .card.ok > svg { color: var(--ok); }
+  .card.fail { background: var(--warn-bg); border-color: rgba(224, 164, 58, 0.35); }
+  .card.fail > svg { color: var(--warn); }
+  .card > svg { margin-top: 2px; }
+  .card .h { font-weight: 500; }
+  .card .b { grid-column: 2; color: var(--text-2); }
+  #next { grid-column: 2; justify-self: start; display: flex; align-items: center; gap: 6px; margin-top: 8px; height: 36px; padding: 0 12px;
+    border-radius: 8px; background: var(--text); color: var(--bg); font-weight: 500; transition: background-color 120ms var(--ease); }
+  #next:hover { background: #ffffff; }
+  [hidden] { display: none !important; }
+
+  footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); }
+  .seg { display: flex; padding: 2px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .seg button { height: 26px; padding: 0 12px; border-radius: 6px; font-size: 12px; color: var(--text-3); transition: background-color 120ms var(--ease), color 120ms var(--ease); }
+  .seg button[aria-pressed="true"] { background: var(--raised-2); color: var(--text); }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -33,46 +137,126 @@
 </script>
 </head>
 <body>
-<div id="view"><div id="status">Click a pin, then another pin, to add a wire. Click a wire to remove it. Drag to rotate, scroll to zoom.</div></div>
-<div id="panel">
-  <h1>Repair Bench</h1>
-  <div class="row" id="levels"></div>
-  <h2 id="title"></h2>
-  <p id="goal"></p>
-  <h2>Blocks</h2>
-  <div id="palette"></div>
-  <h2>Program (loops forever)</h2>
-  <ol id="program"></ol>
-  <div class="row"><button id="clearProg">Clear program</button><button id="clearWires">Clear wires</button></div>
-  <button id="power">⚡ Power</button>
-  <div id="result" role="status"></div>
-  <button id="next" hidden>Next level →</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="i-cable" viewBox="0 0 24 24"><path d="M4 9a2 2 0 0 1-2-2V5h6v2a2 2 0 0 1-2 2zM3 5V3M7 5V3M19 15a2 2 0 0 0-2 2v2h6v-2a2 2 0 0 0-2-2zM18 19v2M22 19v2M5 9v4a4 4 0 0 0 4 4h4a4 4 0 0 1 4 4"/></symbol>
+</svg>
+
+<div id="view">
+  <div id="status" role="status">Click a pin, then another pin, to run a wire</div>
+  <div id="tip" role="dialog" aria-labelledby="tip-h">
+    <h3 id="tip-h">How to repair a gadget</h3>
+    <ol>
+      <li><b>1</b><span>Click a pin, then another pin, to run a wire</span></li>
+      <li><b>2</b><span>Add blocks on the right to build the program</span></li>
+      <li><b>3</b><span>Press Power and watch the bench</span></li>
+    </ol>
+    <p>Click a wire to remove it. Drag to orbit, scroll to zoom, hover a pin to see what it does.</p>
+    <button id="tipOk" class="chip" style="justify-content:center">Got it</button>
+  </div>
 </div>
+
+<aside id="panel" aria-label="Level controls">
+  <div class="scroll">
+    <header>
+      <div class="mark"><svg class="i"><use href="#i-chip"/></svg></div>
+      <div><div class="name">Repair Bench</div><div class="sub">Embedded wiring, one gadget at a time</div></div>
+      <div class="progress" id="progress"></div>
+    </header>
+
+    <nav id="levels" aria-label="Levels"></nav>
+
+    <section class="mission" aria-labelledby="title">
+      <div class="eyebrow">Mission</div>
+      <div class="t" id="title"></div>
+      <p id="goal"></p>
+    </section>
+
+    <div class="sec"><h2>Blocks</h2><span>click to add</span></div>
+    <div id="palette"></div>
+
+    <div class="sec"><h2>Program</h2><span>loops forever</span></div>
+    <ol id="program"></ol>
+    <div class="quiet">
+      <button id="clearProg"><svg class="i"><use href="#i-trash"/></svg>Clear program</button>
+      <button id="clearWires"><svg class="i"><use href="#i-cable"/></svg>Clear wires</button>
+    </div>
+
+    <button id="power"><svg class="i"><use href="#i-power"/></svg>Power<span class="led"></span></button>
+    <div id="result" aria-live="polite"></div>
+  </div>
+  <footer>
+    <span>Graphics quality</span>
+    <div class="seg" role="group" aria-label="Graphics quality">
+      <button data-q="high" aria-pressed="true">High</button><button data-q="low" aria-pressed="false">Low</button>
+    </div>
+  </footer>
+</aside>
+
 <script type="module">
 import { LEVELS, check } from './levels.js';
 import { createScene } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
+const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 const HELP = $('status').textContent;
+const KIND = { d13_high: 'out', d13_low: 'out', d12_high: 'out', wait500: 'wait', d2_input: 'in', d2_pullup: 'in', if_low: 'in', if_high: 'in',
+  read_dist: 'sense', if_close: 'sense', servo90: 'sense' };
 let levelIdx = 0;
 const program = [];
+const done = new Set(); // this session only
 const scene = createScene($('view'), {
   onWiresChanged: () => changed(),
-  onStatus: (text) => { $('status').textContent = text ?? HELP; },
+  onStatus: (text) => { $('status').textContent = text ?? HELP; $('status').classList.toggle('active', !!text); },
 });
+
+// #next lives inside the result card; keep one element so its id stays stable.
+const next = document.createElement('button');
+next.id = 'next';
+next.hidden = true;
+next.innerHTML = `Next level ${icon('arrow')}`;
+next.onclick = () => loadLevel(levelIdx + 1);
 
 function changed() {
   scene.resetEffects();
-  $('result').textContent = '';
-  $('next').hidden = true;
+  $('result').replaceChildren();
+  next.hidden = true;
+  $('power').classList.remove('live');
 }
-function renderProgram() {
+function renderLevels() {
+  $('levels').replaceChildren(...LEVELS.map((L, i) => {
+    const b = document.createElement('button');
+    b.className = 'lvl';
+    b.setAttribute('aria-current', i === levelIdx);
+    const state = done.has(i) ? 'on' : i === levelIdx ? 'cur' : '';
+    b.setAttribute('aria-label', `Level ${L.id}: ${L.title}${done.has(i) ? ', done' : ''}`);
+    b.innerHTML = `<div class="top">Level ${L.id}<span class="led ${state}"></span></div><div class="t">${L.title}</div>`;
+    b.onclick = () => loadLevel(i);
+    return b;
+  }));
+  $('progress').textContent = `${done.size}/${LEVELS.length}`;
+}
+function renderProgram(added) {
   const pal = LEVELS[levelIdx].palette;
+  if (!program.length) {
+    $('program').innerHTML = '<li class="empty">Add blocks from above</li>';
+    return;
+  }
   $('program').replaceChildren(...program.map((id, i) => {
     const li = document.createElement('li');
-    li.textContent = pal.find((b) => b.id === id).label;
+    if (added && i === program.length - 1) li.className = 'new';
+    li.innerHTML = `<span class="n">${String(i + 1).padStart(2, '0')}</span><span class="dot k-${KIND[id]}"></span><span></span>`;
+    li.children[2].textContent = pal.find((b) => b.id === id).label;
     const x = document.createElement('button');
-    x.textContent = '✕';
+    x.className = 'rm';
+    x.innerHTML = icon('x');
     x.setAttribute('aria-label', `Remove step ${i + 1}`);
     x.onclick = () => { program.splice(i, 1); renderProgram(); changed(); };
     li.append(x);
@@ -84,38 +268,48 @@ function loadLevel(i) {
   const L = LEVELS[i];
   program.length = 0;
   scene.loadParts(L.parts);
-  $('title').textContent = `Level ${L.id}: ${L.title}`;
+  $('title').textContent = L.title;
   $('goal').textContent = L.goal;
   $('palette').replaceChildren(...L.palette.map((b) => {
     const btn = document.createElement('button');
-    btn.textContent = '+ ' + b.label;
-    btn.onclick = () => { program.push(b.id); renderProgram(); changed(); };
+    btn.className = 'chip';
+    btn.innerHTML = `<span class="dot k-${KIND[b.id]}"></span><span></span><span class="plus">${icon('plus')}</span>`;
+    btn.children[1].textContent = b.label;
+    btn.onclick = () => { program.push(b.id); renderProgram(true); changed(); };
     return btn;
   }));
-  [...$('levels').children].forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  renderLevels();
   renderProgram();
   changed();
 }
 function power() {
   const r = check(levelIdx, scene.wirePins(), program);
   scene.playEffect(r.effect);
+  $('power').classList.add('live');
+  if (r.ok) done.add(levelIdx);
+  renderLevels();
   const last = levelIdx === LEVELS.length - 1;
-  $('result').textContent = r.ok
-    ? (r.effect === 'led-on-press' ? '✅ It works! Hold the button to light the LED.' : '✅ It works!') + (last ? ' All levels done 🎉' : '')
-    : '❌ ' + r.hint;
-  $('next').hidden = !r.ok || last;
+  const card = document.createElement('div');
+  card.className = `card ${r.ok ? 'ok' : 'fail'}`;
+  const body = r.ok
+    ? (r.effect === 'led-on-press' ? 'Hold the red button on the bench to light the LED' : last ? 'All three gadgets are repaired' : 'The gadget runs as designed')
+    : r.hint;
+  card.innerHTML = `${icon(r.ok ? 'check' : 'alert')}<div class="h">${r.ok ? 'It works' : 'Not yet'}</div><div class="b"></div>`;
+  card.querySelector('.b').textContent = body;
+  next.hidden = !r.ok || last;
+  card.append(next);
+  $('result').replaceChildren(card);
+  card.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   return r;
 }
-LEVELS.forEach((L, i) => {
-  const b = document.createElement('button');
-  b.textContent = `Level ${L.id}`;
-  b.onclick = () => loadLevel(i);
-  $('levels').append(b);
-});
 $('power').onclick = power;
-$('next').onclick = () => loadLevel(levelIdx + 1);
 $('clearProg').onclick = () => { program.length = 0; renderProgram(); changed(); };
 $('clearWires').onclick = () => scene.clearWires();
+$('tipOk').onclick = () => $('tip').remove();
+document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  scene.setQuality(b.dataset.q);
+}));
 loadLevel(0);
 
 // Hook for automated play-through checks.

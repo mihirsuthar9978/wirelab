@@ -1,0 +1,50 @@
+// UI checks: screenshots at two sizes, a live resize, a quality toggle mid-blink, and whether Next is really hidden on failure.
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const OUT = process.argv[2];
+const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+  '--remote-debugging-port=9335', '--window-size=1280,800', `--user-data-dir=${OUT}/prof3`, 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await sleep(2000);
+const [tab] = (await (await fetch('http://127.0.0.1:9335/json/list')).json()).filter((t) => t.type === 'page');
+const ws = new WebSocket(tab.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let id = 0; const waits = {}; const errors = [];
+ws.addEventListener('message', (m) => {
+  const d = JSON.parse(m.data);
+  if (d.id) waits[d.id]?.(d);
+  if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description);
+});
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; waits[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result.result.value;
+const shot = async (name) => writeFileSync(`${OUT}/${name}.png`, Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64'));
+const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+await send('Runtime.enable');
+await size(1280, 800);
+await send('Page.navigate', { url: 'http://127.0.0.1:8765/' });
+await sleep(4000);
+await shot('ui-1280-start');
+const solve = `game.loadLevel(0); for (const [a,b] of [['D13','R1.a'],['R1.b','LED.anode'],['LED.cathode','GND']]) game.addWire(a,b);
+  game.program.push('d13_high','wait500','d13_low','wait500'); game.renderProgram();`;
+await ev(`document.getElementById('tipOk').click(); ${solve} game.power();`);
+await sleep(300);
+await shot('ui-1280-ok');
+await ev(`game.loadLevel(0); game.addWire('D13','GND'); game.power();`);
+await sleep(300);
+console.log('Next visible on failure:', await ev(`getComputedStyle(document.getElementById('next')).display !== 'none'`));
+await shot('ui-1280-fail');
+await size(1920, 1080); await sleep(800);
+await ev(`${solve} game.power();`); await sleep(300);
+await shot('ui-1920');
+await size(1280, 800); await sleep(500); await size(1600, 900); await sleep(800);
+const canvas = await ev(`(() => { const c = document.querySelector('#view canvas'), r = c.getBoundingClientRect();
+  return { css: [Math.round(r.width), Math.round(r.height)], buffer: [c.width, c.height] }; })()`);
+console.log('after resize 1280→1600 canvas:', JSON.stringify(canvas));
+await shot('ui-1600');
+// Quality toggle mid-blink (Review Focus 2): click Low, then High, while L1 blinks.
+await ev(`${solve} game.power();`);
+await ev(`document.querySelector('.seg [data-q=low]').click()`); await sleep(400);
+await shot('ui-low');
+await ev(`document.querySelector('.seg [data-q=high]').click()`); await sleep(400);
+console.log('quality toggle errors:', JSON.stringify(errors), '| effect still live:', await ev(`document.getElementById('power').classList.contains('live')`));
+ws.close(); chrome.kill();
