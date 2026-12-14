@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Repair Bench</title>
+<style>
+  body { margin: 0; display: flex; height: 100vh; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  #view { flex: 1; position: relative; overflow: hidden; }
+  #status { position: absolute; top: 10px; left: 12px; background: #000a; padding: 6px 10px; border-radius: 6px; font-size: 13px; pointer-events: none; z-index: 2; }
+  .labels { position: absolute; top: 0; left: 0; pointer-events: none; }
+  .pin { font: 11px sans-serif; color: #fff; background: #000a; padding: 1px 4px; border-radius: 3px; }
+  .part { font: bold 12px sans-serif; color: #ffd; background: #0007; padding: 2px 6px; border-radius: 4px; }
+  #panel { width: 340px; padding: 16px; overflow: auto; background: #1b1f27; box-sizing: border-box; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  h2 { font-size: 14px; margin: 16px 0 6px; color: #9ab; text-transform: uppercase; letter-spacing: .05em; }
+  button { font: inherit; cursor: pointer; border: 1px solid #456; background: #2a3240; color: #eee; border-radius: 6px; padding: 6px 10px; }
+  button:hover { background: #34405a; }
+  button[aria-pressed="true"] { background: #2e86de; border-color: #2e86de; }
+  #palette button { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+  #program { padding-left: 22px; margin: 0; min-height: 24px; }
+  #program li { margin-bottom: 4px; }
+  #program li button { padding: 0 6px; margin-left: 6px; }
+  #power { width: 100%; font-size: 18px; padding: 10px; margin-top: 16px; background: #c0392b; border-color: #c0392b; }
+  #result { margin-top: 12px; font-size: 15px; min-height: 22px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="view"><div id="status">Click a pin, then another pin, to add a wire. Click a wire to remove it. Drag to rotate, scroll to zoom.</div></div>
+<div id="panel">
+  <h1>Repair Bench</h1>
+  <div class="row" id="levels"></div>
+  <h2 id="title"></h2>
+  <p id="goal"></p>
+  <h2>Blocks</h2>
+  <div id="palette"></div>
+  <h2>Program (loops forever)</h2>
+  <ol id="program"></ol>
+  <div class="row"><button id="clearProg">Clear program</button><button id="clearWires">Clear wires</button></div>
+  <button id="power">⚡ Power</button>
+  <div id="result" role="status"></div>
+  <button id="next" hidden>Next level →</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { LEVELS, check } from './levels.js';
+
+const $ = (id) => document.getElementById(id);
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+view.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.domElement.className = 'labels';
+view.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d2430);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+camera.position.set(-1.5, 9, 10);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-1.5, 0, 0);
+controls.maxPolarAngle = Math.PI / 2.1;
+controls.minDistance = 4;
+controls.maxDistance = 25;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(5, 10, 5);
+scene.add(sun);
+
+const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, ...extra });
+const box = (w, h, d, color) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+const cyl = (r, h, color) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 20), mat(color));
+function label(text, cls, y) {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = text;
+  const o = new CSS2DObject(el);
+  o.position.y = y;
+  return o;
+}
+function at(mesh, x, y, z) { mesh.position.set(x, y, z); return mesh; }
+
+const bench = new THREE.Mesh(new THREE.PlaneGeometry(18, 10), mat(0x8a5a33, { roughness: 0.9 }));
+bench.rotation.x = -Math.PI / 2;
+scene.add(bench);
+
+const board = at(box(6, 0.15, 3.5, 0x1f7a3a), -3.5, 0.075, 0);
+scene.add(board);
+const chip = at(box(1.6, 0.12, 1.6, 0x111111), -3.5, 0.21, -0.4);
+chip.add(label('MCU', 'part', 0.4));
+scene.add(chip);
+
+let pinMeshes = [];
+function addPin(id, parent, x, y, z, text, color = 0xb0b0b0, geo = new THREE.SphereGeometry(0.12, 16, 12)) {
+  const m = at(new THREE.Mesh(geo, mat(color, { metalness: 0.6, roughness: 0.3 })), x, y, z);
+  m.userData.pin = id;
+  m.add(label(text, 'pin', 0.32));
+  parent.add(m);
+  pinMeshes.push(m);
+}
+['5V', 'GND', 'D2', 'D7', 'D8', 'D9', 'D13'].forEach((id, i) =>
+  addPin(id, scene, -5.9 + i * 0.8, 0.3, 1.3, id, 0xd4af37, new THREE.BoxGeometry(0.22, 0.3, 0.22)));
+const boardPins = [...pinMeshes];
+
+// Animated pieces the effects drive.
+const fx = { hand: at(box(0.5, 0.7, 0.3, 0xf1c27d), 1.5, 0.6, 4) };
+fx.hand.visible = false;
+scene.add(fx.hand);
+const partsGroup = new THREE.Group();
+scene.add(partsGroup);
+
+const BUILD = {
+  R1(g) {
+    g.position.set(0.8, 0, -1.2);
+    g.add(at(cyl(0.02, 1.6, 0x999999), 0, 0.3, 0).rotateZ(Math.PI / 2));
+    g.add(at(cyl(0.14, 0.9, 0xd9c49a), 0, 0.3, 0).rotateZ(Math.PI / 2));
+    [[-0.2, 0xcc2222], [0, 0xcc2222], [0.2, 0x6b3e1f]].forEach(([x, c]) =>
+      g.add(at(cyl(0.147, 0.06, c), x, 0.3, 0).rotateZ(Math.PI / 2)));
+    g.add(label('R1 220Ω', 'part', 0.8));
+    addPin('R1.a', g, -0.8, 0.3, 0, 'a');
+    addPin('R1.b', g, 0.8, 0.3, 0, 'b');
+  },
+  LED(g) {
+    g.position.set(2.8, 0, -1.2);
+    g.add(at(cyl(0.025, 0.6, 0x999999), -0.25, 0.3, 0), at(cyl(0.025, 0.45, 0x999999), 0.25, 0.25, 0));
+    fx.ledMat = mat(0xff2020, { emissive: 0xff0000, emissiveIntensity: 0, transparent: true, opacity: 0.9 });
+    g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.35, 20), fx.ledMat), 0, 0.72, 0));
+    g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 12), fx.ledMat), 0, 0.9, 0));
+    fx.ledLight = at(new THREE.PointLight(0xff3030, 0, 5), 0, 1, 0);
+    g.add(fx.ledLight);
+    g.add(label('LED (long leg = +)', 'part', 1.4));
+    addPin('LED.anode', g, -0.25, 0.05, 0, '+');
+    addPin('LED.cathode', g, 0.25, 0.05, 0, '−');
+  },
+  BTN(g) {
+    g.position.set(1.2, 0, 1.3);
+    const base = at(box(0.7, 0.25, 0.7, 0x222222), 0, 0.125, 0);
+    const cap = at(cyl(0.18, 0.15, 0xdd3333), 0, 0.32, 0);
+    base.userData.button = cap.userData.button = true;
+    fx.buttonParts = [base, cap];
+    g.add(base, cap, label('BUTTON (hold me)', 'part', 0.7));
+    addPin('BTN.a', g, -0.55, 0.12, 0, 'a');
+    addPin('BTN.b', g, 0.55, 0.12, 0, 'b');
+  },
+  US(g) {
+    g.position.set(1.5, 0, -1);
+    g.add(at(box(2.2, 0.9, 0.15, 0x1565c0), 0, 0.55, 0));
+    [-0.45, 0.45].forEach((x) => g.add(at(cyl(0.25, 0.3, 0xcccccc), x, 0.6, 0.15).rotateX(Math.PI / 2)));
+    g.add(label('DISTANCE SENSOR', 'part', 1.3));
+    [['vcc', 'VCC'], ['trig', 'TRIG'], ['echo', 'ECHO'], ['gnd', 'GND']].forEach(([p, t], i) =>
+      addPin(`US.${p}`, g, -0.75 + i * 0.5, 0.1, 0.35, t));
+  },
+  SV(g) {
+    g.position.set(1.5, 0, 1.6);
+    g.add(at(box(1.1, 0.6, 0.55, 0x333a44), 0, 0.3, 0));
+    fx.horn = at(box(0.8, 0.06, 0.15, 0xffffff), 0.2, 0.65, 0);
+    g.add(fx.horn, label('SERVO', 'part', 1));
+    [['sig', 'SIG'], ['vcc', 'VCC'], ['gnd', 'GND']].forEach(([p, t], i) =>
+      addPin(`SV.${p}`, g, -0.55 + i * 0.55, 0.1, -0.45, t));
+    // The gate the servo lifts.
+    g.add(at(box(0.2, 1, 0.2, 0x777777), 2.1, 0.5, 0));
+    fx.gate = at(new THREE.Group(), 2.1, 0.9, 0);
+    fx.gate.add(at(box(2.4, 0.15, 0.15, 0xffcc00), 1.2, 0, 0));
+    g.add(fx.gate, label('GATE', 'part', 1.4).translateX(3.1));
+  },
+};
+
+// ---- wires ----
+let wires = []; // { pins: [a, b], mesh }
+const WIRE_COLORS = [0x2e86de, 0x27ae60, 0xe67e22, 0x8e44ad, 0x16a085, 0xf1c40f];
+let colorI = 0;
+const pinPos = (id) => pinMeshes.find((m) => m.userData.pin === id).getWorldPosition(new THREE.Vector3());
+
+function addWire(a, b) {
+  if (a === b || wires.some((w) => w.pins.includes(a) && w.pins.includes(b))) return;
+  const p = pinPos(a), q = pinPos(b);
+  const lift = 0.6 + p.distanceTo(q) * 0.15;
+  const curve = new THREE.CatmullRomCurve3([
+    p, p.clone().setY(p.y + lift * 0.6), p.clone().lerp(q, 0.5).setY(Math.max(p.y, q.y) + lift), q.clone().setY(q.y + lift * 0.6), q,
+  ]);
+  const color = [a, b].includes('5V') ? 0xe74c3c : [a, b].includes('GND') ? 0x222222 : WIRE_COLORS[colorI++ % WIRE_COLORS.length];
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.045, 8, false), mat(color));
+  mesh.userData.wire = true;
+  scene.add(mesh);
+  wires.push({ pins: [a, b], mesh });
+  changed();
+}
+function removeWire(w) {
+  scene.remove(w.mesh);
+  w.mesh.geometry.dispose();
+  wires = wires.filter((x) => x !== w);
+  changed();
+}
+function clearWires() { [...wires].forEach(removeWire); }
+
+// ---- picking ----
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt = null, selected = null, buttonHeld = false;
+const statusEl = $('status');
+const HELP = statusEl.textContent;
+
+function pick(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects([...pinMeshes, ...wires.map((w) => w.mesh), ...(fx.buttonParts ?? [])], false)[0];
+}
+function select(m) {
+  selected?.material.emissive.setHex(0);
+  selected = m;
+  m?.material.emissive.setHex(0x886600);
+  statusEl.textContent = m ? `Wire from ${m.userData.pin} — now click another pin (Esc to cancel).` : HELP;
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downAt = [e.clientX, e.clientY];
+  if (pick(e)?.object.userData.button) { buttonHeld = true; controls.enabled = false; }
+});
+addEventListener('pointerup', (e) => {
+  buttonHeld = false;
+  controls.enabled = true;
+  if (!downAt) return;
+  const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+  downAt = null;
+  if (moved > 5 || e.target !== renderer.domElement) return;
+  const o = pick(e)?.object;
+  if (o?.userData.pin) {
+    if (!selected) return select(o);
+    const a = selected.userData.pin;
+    select(null);
+    addWire(a, o.userData.pin);
+  } else if (o?.userData.wire) {
+    removeWire(wires.find((w) => w.mesh === o));
+  } else if (!o?.userData.button) {
+    select(null);
+  }
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const o = pick(e)?.object;
+  renderer.domElement.style.cursor = o ? 'pointer' : '';
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape') select(null); });
+
+// ---- effects ----
+let effect = null, t0 = 0, smoke = [];
+function setLed(v) { fx.ledMat.emissiveIntensity = v * 2; fx.ledLight.intensity = v * 8; }
+function resetEffects() {
+  effect = null;
+  if (fx.ledMat) { fx.ledMat.color.setHex(0xff2020); setLed(0); }
+  if (fx.gate) { fx.gate.rotation.z = 0; fx.horn.rotation.y = 0; }
+  fx.hand.visible = false;
+  board.material.emissive.setHex(0);
+  smoke.forEach((s) => scene.remove(s));
+  smoke = [];
+}
+function startEffect(name) {
+  resetEffects();
+  effect = name;
+  t0 = performance.now();
+  if (name === 'led-burnt') {
+    const p = new THREE.Vector3(2.8, 1, -1.2);
+    smoke = Array.from({ length: 6 }, (_, i) =>
+      at(new THREE.Mesh(new THREE.SphereGeometry(0.15 + i * 0.03, 12, 8), mat(0x888888, { transparent: true, opacity: 0.6 })),
+        p.x + (Math.random() - 0.5) * 0.3, p.y + i * 0.15, p.z));
+    smoke.forEach((s) => scene.add(s));
+  }
+}
+function tickEffect() {
+  const t = performance.now() - t0;
+  const slideHand = () => { fx.hand.visible = true; fx.hand.position.z = 4 - Math.min(t / 1000, 1) * 3.8; };
+  switch (effect) {
+    case 'led-blink': setLed(Math.floor(t / 500) % 2 === 0 ? 1 : 0); break;
+    case 'led-on-press': setLed(buttonHeld ? 1 : 0); break;
+    case 'led-burnt':
+      if (t < 250) setLed(3); else { setLed(0); fx.ledMat.color.setHex(0x222222); }
+      smoke.forEach((s) => { s.position.y += 0.01; s.material.opacity = Math.max(0, 0.6 - t / 4000); });
+      break;
+    case 'gate-open': {
+      slideHand();
+      const k = Math.min(Math.max((t - 1000) / 700, 0), 1);
+      fx.gate.rotation.z = k * Math.PI / 2;
+      fx.horn.rotation.y = k * Math.PI / 2;
+      break;
+    }
+    case 'gate-stuck':
+      slideHand();
+      fx.gate.rotation.z = t > 1000 && t < 2200 ? 0.12 * Math.abs(Math.sin(t / 60)) : 0;
+      break;
+    case 'short':
+      board.material.emissive.setHex(0xff0000);
+      board.material.emissiveIntensity = t < 1500 ? Math.floor(t / 150) % 2 : 0;
+      break;
+  }
+}
+
+// ---- panel ----
+let levelIdx = 0;
+const program = [];
+function changed() {
+  resetEffects();
+  $('result').textContent = '';
+  $('next').hidden = true;
+}
+function renderProgram() {
+  const pal = LEVELS[levelIdx].palette;
+  $('program').replaceChildren(...program.map((id, i) => {
+    const li = document.createElement('li');
+    li.textContent = pal.find((b) => b.id === id).label;
+    const x = document.createElement('button');
+    x.textContent = '✕';
+    x.setAttribute('aria-label', `Remove step ${i + 1}`);
+    x.onclick = () => { program.splice(i, 1); renderProgram(); changed(); };
+    li.append(x);
+    return li;
+  }));
+}
+function loadLevel(i) {
+  levelIdx = i;
+  const L = LEVELS[i];
+  clearWires();
+  select(null);
+  program.length = 0;
+  // CSS2D labels only leave the DOM when removed themselves, not with their parent.
+  const lbls = [];
+  partsGroup.traverse((o) => o.isCSS2DObject && lbls.push(o));
+  lbls.forEach((o) => o.removeFromParent());
+  partsGroup.clear();
+  for (const k of Object.keys(fx)) if (k !== 'hand') delete fx[k];
+  pinMeshes = [...boardPins];
+  for (const id of L.parts) {
+    const g = new THREE.Group();
+    BUILD[id](g);
+    partsGroup.add(g);
+  }
+  scene.updateMatrixWorld();
+  $('title').textContent = `Level ${L.id}: ${L.title}`;
+  $('goal').textContent = L.goal;
+  $('palette').replaceChildren(...L.palette.map((b) => {
+    const btn = document.createElement('button');
+    btn.textContent = '+ ' + b.label;
+    btn.onclick = () => { program.push(b.id); renderProgram(); changed(); };
+    return btn;
+  }));
+  [...$('levels').children].forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  renderProgram();
+  changed();
+}
+function power() {
+  const r = check(levelIdx, wires.map((w) => w.pins), program);
+  startEffect(r.effect);
+  const last = levelIdx === LEVELS.length - 1;
+  $('result').textContent = r.ok
+    ? (r.effect === 'led-on-press' ? '✅ It works! Hold the button to light the LED.' : '✅ It works!') + (last ? ' All levels done 🎉' : '')
+    : '❌ ' + r.hint;
+  $('next').hidden = !r.ok || last;
+  return r;
+}
+LEVELS.forEach((L, i) => {
+  const b = document.createElement('button');
+  b.textContent = `Level ${L.id}`;
+  b.onclick = () => loadLevel(i);
+  $('levels').append(b);
+});
+$('power').onclick = power;
+$('next').onclick = () => loadLevel(levelIdx + 1);
+$('clearProg').onclick = () => { program.length = 0; renderProgram(); changed(); };
+$('clearWires').onclick = clearWires;
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h);
+  labels.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+loadLevel(0);
+renderer.setAnimationLoop(() => {
+  tickEffect();
+  controls.update();
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+});
+
+// Hook for automated play-through checks.
+window.game = { addWire, loadLevel, program, power, renderProgram, camera, pinPos, THREE, get wires() { return wires; } };
+</script>
+</body>
+</html>
