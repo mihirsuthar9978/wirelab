@@ -30,13 +30,23 @@ export function hasSeq(program, seq) {
 const ok = (effect) => ({ ok: true, effect, hint: '' });
 const fail = (effect, hint) => ({ ok: false, effect, hint });
 
-function shorted(same, pins) {
-  return pins.some((p) => same(p, 'GND')) || same('5V', 'GND') || pins.some((p) => same(p, '5V'));
+// No correct solution ever joins two board pins, so any such join is a mistake worth naming.
+const BOARD = ['D2', 'D7', 'D8', 'D9', 'D13', '5V', 'GND'];
+function boardJoin(same) {
+  for (const [i, a] of BOARD.entries())
+    for (const b of BOARD.slice(i + 1))
+      if (same(a, b)) return fail('short', `${a} and ${b} are wired together — that's a short circuit.`);
+  return null;
 }
 
 // D13 → resistor → LED → GND (resistor on either side). null means the circuit is right.
 function ledCircuit(same) {
-  if (shorted(same, ['D13'])) return fail('short', "Pin wired straight to GND — that's a short circuit.");
+  const joined = boardJoin(same);
+  if (joined) return joined;
+  for (const pin of ['5V', 'D2', 'D7', 'D8', 'D9'])
+    if (['R1.a', 'R1.b', 'LED.anode', 'LED.cathode'].some((p) => same(p, pin)))
+      return fail('led-dark', `${pin} is wired into the LED circuit — only D13 and GND belong there.`);
+  if (same('LED.anode', 'LED.cathode')) return fail('led-dark', 'The LED is shorted — a wire joins its two legs.');
   const series = (anode, cathode) => ['a', 'b'].some((x) => {
     const r1 = `R1.${x}`, r2 = `R1.${x === 'a' ? 'b' : 'a'}`;
     const before = same('D13', r1) && same(r2, anode) && same(cathode, 'GND') && !same('D13', anode);
@@ -66,7 +76,7 @@ export const LEVELS = [
     check(wires, program) {
       const bad = ledCircuit(joiner(wires));
       if (bad) return bad;
-      if (!hasSeq(program, ['d13_high', 'wait500', 'd13_low', 'wait500']))
+      if (program.join() !== 'd13_high,wait500,d13_low,wait500')
         return fail('led-dark', 'Program: turn D13 on, wait, off, wait.');
       return ok('led-blink');
     },
@@ -110,8 +120,8 @@ export const LEVELS = [
     ],
     check(wires, program) {
       const same = joiner(wires);
-      if (shorted(same, ['D7', 'D8', 'D9']))
-        return fail('short', 'A pin or 5V is wired straight to GND or 5V — that\'s a short circuit.');
+      const joined = boardJoin(same);
+      if (joined) return joined;
       if (!same('US.vcc', '5V') || !same('US.gnd', 'GND')) return fail('gate-stuck', 'The distance sensor has no power.');
       if (!same('SV.vcc', '5V') || !same('SV.gnd', 'GND')) return fail('gate-stuck', 'The servo has no power.');
       if (same('US.trig', 'D8') && same('US.echo', 'D7')) return fail('gate-stuck', 'Trig and echo are swapped.');

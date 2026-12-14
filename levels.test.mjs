@@ -77,8 +77,10 @@ test('level2 button missing', () => {
   assert.match(r.hint, /between D2 and GND/);
 });
 
-test('level2 D2 wired straight to GND is not a button', () => {
-  assert.match(check(1, [...L1_OK, ['D2', 'GND']], L2_PROG).hint, /between D2 and GND/);
+test('level2 D2 wired straight to GND is a short, named', () => {
+  const r = check(1, [...L1_OK, ['D2', 'GND']], L2_PROG);
+  assert.equal(r.effect, 'short');
+  assert.match(r.hint, /D2.*GND/);
 });
 
 test('level2 floating pin', () => {
@@ -139,4 +141,50 @@ test('level3 5V to GND short', () => {
 
 test('level3 empty program', () => {
   assert.match(check(2, L3_OK, []).hint, /Program/);
+});
+
+// Final review findings: extra wires that used to pass.
+const fails = (lvl, wires, prog, effect, hint) => {
+  const r = check(lvl, wires, prog);
+  assert.equal(r.ok, false, JSON.stringify(r));
+  if (effect) assert.equal(r.effect, effect);
+  if (hint) assert.match(r.hint, hint);
+};
+
+test('LED shorted across itself fails', () => {
+  fails(0, [...L1_OK, ['LED.anode', 'LED.cathode']], BLINK, 'led-dark', /LED is shorted/);
+  fails(0, [['D13', 'LED.anode'], ['LED.cathode', 'R1.a'], ['R1.b', 'GND'], ['LED.anode', 'LED.cathode']], BLINK, 'led-dark', /LED is shorted/);
+});
+
+test('5V wired into the LED circuit fails', () => {
+  fails(0, [...L1_OK, ['5V', 'LED.anode']], BLINK, null, /5V/);
+  fails(0, [['D13', 'LED.anode'], ['LED.cathode', 'R1.a'], ['R1.b', 'GND'], ['5V', 'LED.cathode']], BLINK, null, /5V/);
+});
+
+test('level2 extra joins on D2 fail', () => {
+  fails(1, [...L2_OK, ['D2', '5V']], L2_PROG, 'short', /D2|5V/);
+  fails(1, [...L2_OK, ['D2', 'D13']], L2_PROG, 'short', /D2|D13/);
+  fails(1, [...L2_OK, ['D2', 'LED.anode']], L2_PROG, null, /D2/);
+  fails(1, [...L2_OK, ['BTN.a', 'BTN.b']], L2_PROG, 'short', /D2.*GND/);
+});
+
+test('level3 pins joined to each other fail', () => {
+  fails(2, [...L3_OK, ['D7', 'D9']], L3_PROG, 'short', /D7.*D9/);
+  fails(2, [...L3_OK, ['US.echo', 'SV.sig']], L3_PROG, 'short');
+  fails(2, [...L3_OK, ['D13', 'D9']], L3_PROG, 'short');
+  fails(2, [...L3_OK, ['D13', 'GND']], L3_PROG, 'short');
+  fails(2, [...L3_OK, ['US.trig', 'US.echo']], L3_PROG, 'short', /D7.*D8/);
+});
+
+test('level1 unused pin to GND fails', () => {
+  fails(0, [...L1_OK, ['D2', 'GND']], BLINK, 'short');
+});
+
+test('D13 to 5V names 5V, not GND', () => {
+  fails(0, [['D13', '5V']], BLINK, 'short', /5V/);
+});
+
+test('level1 program must be exactly on, wait, off, wait', () => {
+  fails(0, L1_OK, ['d13_high', 'd13_low', 'wait500', 'd13_low', 'wait500'], 'led-dark', /Program/);
+  fails(0, L1_OK, ['d13_high', 'wait500', 'd13_low', 'd13_high', 'wait500'], 'led-dark', /Program/);
 });
