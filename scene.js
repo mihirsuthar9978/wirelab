@@ -97,10 +97,10 @@ function pcbTexture() {
     g.fillStyle = '#e8efe9';
     g.strokeStyle = '#e8efe9';
     g.lineWidth = 3;
-    g.font = 'bold 44px system-ui, sans-serif';
-    g.fillText('REPAIR BENCH', px(-6.1), pz(-1.05));
+    g.font = 'bold 34px system-ui, sans-serif';
+    g.fillText('REPAIR BENCH', px(-5.4), pz(-1.05));
     g.font = '28px system-ui, sans-serif';
-    g.fillText('DEV BOARD  rev B', px(-6.1), pz(-0.8));
+    g.fillText('DEV BOARD  rev B', px(-5.4), pz(-0.8));
     g.font = 'bold 30px system-ui, sans-serif';
     g.textAlign = 'center';
     HEADER.forEach((id, i) => g.fillText(id, px(headerX(i)), pz(1.66)));
@@ -166,7 +166,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.45, 1.0);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.45, 1.4);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   let high = true;
@@ -189,7 +189,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   }
   // Board furniture: USB socket, crystal, caps, power LED.
   scene.add(at(rbox(0.9, 0.4, 0.75, metal(0x9da1a8, 0.35), 0.05), -6.15, 0.37, 0.15));
-  scene.add(at(rbox(0.45, 0.16, 0.18, metal(0xd0d0d0, 0.2), 0.06), -2.35, 0.24, -0.9));
+  scene.add(at(rbox(0.45, 0.16, 0.18, metal(0xd0d0d0, 0.45), 0.06), -2.35, 0.24, -0.9));
   for (const [x, z] of [[-2.3, 0.3], [-2.3, 0.55], [-4.7, 0.3]]) scene.add(at(rbox(0.16, 0.1, 0.09, mat(0xb98a4e, { roughness: 0.5 }), 0.02), x, 0.22, z));
   scene.add(at(rbox(0.14, 0.08, 0.1, mat(0x22ff66, { emissive: 0x22ff66, emissiveIntensity: 2.5 }), 0.02), -1.1, 0.21, -1.35));
   // Black header strip; the gold posts on it are the clickable pins.
@@ -213,64 +213,118 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   const partsGroup = new THREE.Group();
   scene.add(partsGroup);
 
+  const tube = (pts, r, m) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 24, r, 8), m);
+  const lathe = (pts, m, seg = 40) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), m);
+  const leadM = metal(0xc9ccd1, 0.3);
+
   const BUILD = {
     R1(g) {
       g.position.set(0.8, 0, -1.2);
-      g.add(at(cyl(0.02, 0.02, 1.6, metal(0x999999)), 0, 0.3, 0).rotateZ(Math.PI / 2));
-      g.add(at(cyl(0.14, 0.14, 0.9, mat(0xd9c49a)), 0, 0.3, 0).rotateZ(Math.PI / 2));
-      [[-0.2, 0xcc2222], [0, 0xcc2222], [0.2, 0x6b3e1f]].forEach(([x, c]) =>
-        g.add(at(cyl(0.147, 0.147, 0.06, mat(c)), x, 0.3, 0).rotateZ(Math.PI / 2)));
-      g.add(label('R1 220Ω', 'part', 0.8));
+      // Dog-bone body along x, colour bands 220 Ω ±5 %: red red brown gold.
+      const body = new THREE.Group();
+      body.add(lathe([[0, -0.45], [0.1, -0.45], [0.15, -0.41], [0.158, -0.3], [0.12, -0.18], [0.12, 0.18], [0.158, 0.3], [0.15, 0.41], [0.1, 0.45], [0, 0.45]],
+        mat(0xb59c74, { roughness: 0.7 })));
+      [[-0.3, 0.161, mat(0xa81e18, { roughness: 0.5 })], [-0.1, 0.124, mat(0xa81e18, { roughness: 0.5 })],
+        [0.07, 0.124, mat(0x5a3214, { roughness: 0.5 })], [0.3, 0.161, metal(0xd4a84b, 0.3)]].forEach(([y, r, m]) =>
+        body.add(at(cyl(r, r, 0.07, m, 32), 0, y, 0)));
+      body.rotation.z = -Math.PI / 2;
+      body.position.y = 0.3;
+      g.add(body);
+      for (const s of [-1, 1]) g.add(tube([[s * 0.44, 0.3, 0], [s * 0.7, 0.3, 0], [s * 0.8, 0.22, 0], [s * 0.8, 0.0, 0]], 0.018, leadM));
+      g.add(label('R1 · 220 Ω', 'part', 0.75));
       addPin('R1.a', g, -0.8, 0.3, 0, 'a');
       addPin('R1.b', g, 0.8, 0.3, 0, 'b');
     },
     LED(g) {
       g.position.set(2.8, 0, -1.2);
-      g.add(at(cyl(0.025, 0.025, 0.6, metal(0x999999)), -0.25, 0.3, 0), at(cyl(0.025, 0.025, 0.45, metal(0x999999)), 0.25, 0.25, 0));
-      fx.ledMat = mat(0xff2020, { emissive: 0xff0000, emissiveIntensity: 0, transparent: true, opacity: 0.9 });
-      g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.35, 20), fx.ledMat), 0, 0.72, 0));
-      g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 12), fx.ledMat), 0, 0.9, 0));
-      fx.ledLight = at(new THREE.PointLight(0xff3030, 0, 5), 0, 1, 0);
+      // Anode is the longer, bent leg; cathode side of the rim is flat.
+      g.add(tube([[-0.1, 0.5, 0], [-0.1, 0.3, 0], [-0.25, 0.14, 0], [-0.25, 0.0, 0]], 0.018, leadM));
+      g.add(tube([[0.1, 0.5, 0], [0.1, 0.25, 0], [0.25, 0.12, 0], [0.25, 0.02, 0]], 0.018, leadM));
+      fx.ledMat = new THREE.MeshPhysicalMaterial({
+        color: 0xff2a2a, roughness: 0.08, transmission: 0.55, thickness: 0.4, ior: 1.5, emissive: 0xff1a10, emissiveIntensity: 0,
+      });
+      const dome = [[0, 0.46], [0.26, 0.46], [0.26, 0.53], [0.22, 0.53], [0.22, 0.86]];
+      for (let a = 1; a <= 12; a++) dome.push([0.22 * Math.cos((a / 12) * Math.PI / 2), 0.86 + 0.22 * Math.sin((a / 12) * Math.PI / 2)]);
+      const bulb = lathe(dome, fx.ledMat);
+      bulb.castShadow = false;
+      g.add(bulb);
+      g.add(at(box(0.08, 0.06, 0.08, metal(0x777777)), 0, 0.62, 0)); // the die, seen through the glass
+      fx.ledLight = at(new THREE.PointLight(0xff3020, 0, 4, 2), 0, 0.85, 0);
       g.add(fx.ledLight);
-      g.add(label('LED (long leg = +)', 'part', 1.4));
+      g.add(label('LED · long leg = +', 'part', 1.35));
       addPin('LED.anode', g, -0.25, 0.05, 0, '+');
       addPin('LED.cathode', g, 0.25, 0.05, 0, '−');
     },
     BTN(g) {
       g.position.set(1.2, 0, 1.3);
-      const base = at(box(0.7, 0.25, 0.7, mat(0x222222)), 0, 0.125, 0);
-      const cap = at(cyl(0.18, 0.18, 0.15, mat(0xdd3333)), 0, 0.32, 0);
-      base.userData.button = cap.userData.button = true;
-      fx.buttonParts = [base, cap];
-      g.add(base, cap, label('BUTTON (hold me)', 'part', 0.7));
+      const base = at(rbox(0.7, 0.25, 0.7, mat(0x1b1b1d, { roughness: 0.5 }), 0.05), 0, 0.125, 0);
+      const plate = at(rbox(0.62, 0.03, 0.62, metal(0xb5b9bf, 0.3), 0.01), 0, 0.26, 0);
+      fx.cap = at(cyl(0.2, 0.21, 0.14, mat(0xd8342c, { roughness: 0.35 }), 32), 0, 0.34, 0);
+      base.userData.button = fx.cap.userData.button = true;
+      fx.buttonParts = [base, fx.cap];
+      g.add(base, plate, fx.cap, label('BUTTON · hold me', 'part', 0.75));
+      for (const s of [-1, 1]) g.add(tube([[s * 0.3, 0.06, 0], [s * 0.55, 0.06, 0]], 0.02, leadM));
       addPin('BTN.a', g, -0.55, 0.12, 0, 'a');
       addPin('BTN.b', g, 0.55, 0.12, 0, 'b');
     },
     US(g) {
       g.position.set(1.5, 0, -1);
-      g.add(at(box(2.2, 0.9, 0.15, mat(0x1565c0)), 0, 0.55, 0));
-      [-0.45, 0.45].forEach((x) => g.add(at(cyl(0.25, 0.25, 0.3, metal(0xcccccc)), x, 0.6, 0.15).rotateX(Math.PI / 2)));
+      const face = canvasTexture(512, 210, (c, w, h) => {
+        c.fillStyle = '#1d5fb8'; c.fillRect(0, 0, w, h);
+        c.fillStyle = '#e8f0ff'; c.font = 'bold 20px system-ui, sans-serif'; c.textAlign = 'center';
+        c.fillText('T', 105, 30); c.fillText('R', 407, 30);
+        c.font = '18px system-ui, sans-serif';
+        ['VCC', 'TRIG', 'ECHO', 'GND'].forEach((t, i) => c.fillText(t, 81 + i * 117, 196));
+        c.fillText('ULTRASONIC · 2–400 cm', 256, 30);
+      });
+      g.add(at(rbox(2.2, 0.9, 0.06, mat(0xffffff, { map: face, roughness: 0.45 }), 0.02), 0, 0.6, 0));
+      const grill = canvasTexture(128, 128, (c) => {
+        c.fillStyle = '#3a3d42'; c.fillRect(0, 0, 128, 128);
+        c.fillStyle = '#9aa0a8';
+        for (let x = 4; x < 128; x += 8) for (let y = 4; y < 128; y += 8) c.fillRect(x, y, 4, 4);
+      });
+      for (const x of [-0.5, 0.5]) {
+        g.add(at(cyl(0.27, 0.27, 0.3, metal(0xc9cdd2, 0.35), 40), x, 0.62, 0.18).rotateX(Math.PI / 2));
+        g.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.23, 40), mat(0xffffff, { map: grill, roughness: 0.6 })), x, 0.62, 0.335));
+      }
+      g.add(at(rbox(2.0, 0.14, 0.14, mat(0x111111, { roughness: 0.6 }), 0.03), 0, 0.12, 0.08));
+      for (let i = 0; i < 4; i++) g.add(at(box(0.04, 0.04, 0.26, metal(0xe2b24f, 0.25)), -0.75 + i * 0.5, 0.1, 0.24));
       g.add(label('DISTANCE SENSOR', 'part', 1.3));
       [['vcc', 'VCC'], ['trig', 'TRIG'], ['echo', 'ECHO'], ['gnd', 'GND']].forEach(([p, t], i) =>
         addPin(`US.${p}`, g, -0.75 + i * 0.5, 0.1, 0.35, t));
     },
     SV(g) {
       g.position.set(1.5, 0, 1.6);
-      g.add(at(box(1.1, 0.6, 0.55, mat(0x333a44)), 0, 0.3, 0));
-      fx.horn = at(box(0.8, 0.06, 0.15, mat(0xffffff)), 0.2, 0.65, 0);
-      g.add(fx.horn, label('SERVO', 'part', 1));
+      const blue = mat(0x2346a8, { roughness: 0.45 });
+      g.add(at(rbox(1.1, 0.6, 0.55, blue, 0.06), 0, 0.3, 0));
+      g.add(at(rbox(1.5, 0.06, 0.55, blue, 0.02), 0, 0.44, 0));
+      g.add(at(cyl(0.15, 0.15, 0.12, mat(0xd0d0d0, { roughness: 0.65 })), 0.25, 0.66, 0));
+      fx.horn = at(new THREE.Group(), 0.25, 0.74, 0);
+      fx.horn.add(at(rbox(0.8, 0.05, 0.16, mat(0xd9d9d9, { roughness: 0.65 }), 0.02), 0.3, 0, 0));
+      g.add(fx.horn, label('SERVO', 'part', 1.05));
+      // Three-core lead: signal orange, power red, ground brown.
+      [0xf08a24, 0xd83a2e, 0x5b3a26].forEach((c, i) =>
+        g.add(tube([[-0.3 + i * 0.08, 0.15, -0.28], [-0.4 + i * 0.25, 0.1, -0.38], [-0.55 + i * 0.55, 0.1, -0.45]], 0.025, mat(c, { roughness: 0.6 }))));
       [['sig', 'SIG'], ['vcc', 'VCC'], ['gnd', 'GND']].forEach(([p, t], i) =>
         addPin(`SV.${p}`, g, -0.55 + i * 0.55, 0.1, -0.45, t));
-      g.add(at(box(0.2, 1, 0.2, mat(0x777777)), 2.1, 0.5, 0));
-      fx.gate = at(new THREE.Group(), 2.1, 0.9, 0);
-      fx.gate.add(at(box(2.4, 0.15, 0.15, mat(0xffcc00)), 1.2, 0, 0));
-      g.add(fx.gate, label('GATE', 'part', 1.4).translateX(3.1));
+      // Barrier gate: grey post, striped boom.
+      g.add(at(rbox(0.24, 1, 0.24, metal(0x8d939b, 0.45), 0.04), 2.1, 0.5, 0));
+      const stripes = canvasTexture(512, 32, (c) => {
+        for (let x = -32; x < 512; x += 64) {
+          c.fillStyle = '#f5c400'; c.fillRect(x, 0, 32, 32);
+          c.fillStyle = '#16181c'; c.fillRect(x + 32, 0, 32, 32);
+        }
+      });
+      fx.gate = at(new THREE.Group(), 2.1, 0.92, 0);
+      fx.gate.add(at(box(2.4, 0.14, 0.14, mat(0xffffff, { map: stripes, roughness: 0.4 })), 1.25, 0, 0));
+      fx.gate.add(at(box(0.3, 0.2, 0.2, metal(0x55595f, 0.5)), -0.15, 0, 0));
+      g.add(fx.gate, label('GATE', 'part', 1.45).translateX(3.1));
     },
   };
 
   // ---------- wires ----------
-  let wires = []; // { pins: [a, b], mesh }
-  const WIRE_COLORS = [0x2e86de, 0x27ae60, 0xe67e22, 0x8e44ad, 0x16a085, 0xf1c40f];
+  let wires = []; // { pins: [a, b], mesh, parts }
+  const WIRE_COLORS = [0x2f8cff, 0x2fbf71, 0xf08a24, 0x9b59d0, 0x18b8a6, 0xf2c230];
   let colorI = 0;
   const pinPos = (id) => pinMeshes.find((m) => m.userData.pin === id).getWorldPosition(new THREE.Vector3());
 
@@ -278,39 +332,70 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     if (a === b || wires.some((w) => w.pins.includes(a) && w.pins.includes(b))) return;
     const p = pinPos(a), q = pinPos(b);
     const lift = 0.6 + p.distanceTo(q) * 0.15;
+    const top = (v) => v.clone().setY(v.y + 0.3); // cable leaves the top of the plug housing
     const curve = new THREE.CatmullRomCurve3([
-      p, p.clone().setY(p.y + lift * 0.6), p.clone().lerp(q, 0.5).setY(Math.max(p.y, q.y) + lift), q.clone().setY(q.y + lift * 0.6), q,
+      top(p), p.clone().setY(p.y + 0.3 + lift * 0.5), p.clone().lerp(q, 0.5).setY(Math.max(p.y, q.y) + 0.3 + lift),
+      q.clone().setY(q.y + 0.3 + lift * 0.5), top(q),
     ]);
-    const color = [a, b].includes('5V') ? 0xe74c3c : [a, b].includes('GND') ? 0x222222 : WIRE_COLORS[colorI++ % WIRE_COLORS.length];
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.045, 8, false), mat(color, { roughness: 0.55 }));
-    mesh.castShadow = true;
+    const color = [a, b].includes('5V') ? 0xd83a2e : [a, b].includes('GND') ? 0x1c1c1f : WIRE_COLORS[colorI++ % WIRE_COLORS.length];
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.035, 10, false), mat(color, { roughness: 0.6 }));
     mesh.userData.wire = true;
-    scene.add(mesh);
-    wires.push({ pins: [a, b], mesh });
+    // Plug housings are not pickable, so a pin under a plug can still take another wire.
+    const plugs = [p, q].map((v) => at(rbox(0.11, 0.28, 0.11, mat(0x141414, { roughness: 0.5 }), 0.02), v.x, v.y + 0.16, v.z));
+    const parts = [mesh, ...plugs];
+    parts.forEach((o) => { o.castShadow = high; scene.add(o); });
+    wires.push({ pins: [a, b], mesh, parts });
     onWiresChanged();
   }
   function removeWire(w) {
-    scene.remove(w.mesh);
-    w.mesh.geometry.dispose();
+    w.parts.forEach((o) => { scene.remove(o); o.geometry.dispose(); });
     wires = wires.filter((x) => x !== w);
     onWiresChanged();
   }
   function clearWires() { [...wires].forEach(removeWire); }
 
-  // ---------- picking ----------
+  // ---------- picking and hover ----------
+  const ROLE = {
+    '5V': 'power', GND: 'ground', D2: 'digital in', D7: 'digital out', D8: 'digital in', D9: 'PWM out', D13: 'digital out',
+    'R1.a': 'resistor end', 'R1.b': 'resistor end', 'LED.anode': 'LED + (long leg)', 'LED.cathode': 'LED − (short leg)',
+    'BTN.a': 'button leg', 'BTN.b': 'button leg', 'US.vcc': 'sensor power', 'US.trig': 'trigger in', 'US.echo': 'echo out',
+    'US.gnd': 'sensor ground', 'SV.sig': 'servo signal', 'SV.vcc': 'servo power', 'SV.gnd': 'servo ground',
+  };
+  const tag = document.createElement('div');
+  tag.className = 'hovertag';
+  tag.hidden = true;
+  view.appendChild(tag);
+  const SELECT = 0x9a6a00, HOVER = 0x24507a;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  let downAt = null, selected = null, buttonHeld = false;
+  let downAt = null, selected = null, hovered = null, buttonHeld = false;
   function pick(e) {
     const r = renderer.domElement.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     return ray.intersectObjects([...pinMeshes, ...wires.map((w) => w.mesh), ...(fx.buttonParts ?? [])], false)[0];
   }
+  const glow = (m) => m.material.emissive.setHex(m === selected ? SELECT : m === hovered ? HOVER : 0);
   function select(m) {
-    selected?.material.emissive.setHex(0);
+    const old = selected;
     selected = m;
-    m?.material.emissive.setHex(0x886600);
+    if (old) glow(old);
+    if (m) glow(m);
     onStatus(m ? `Wire from ${m.userData.pin} — now click another pin (Esc to cancel).` : null);
+  }
+  function hover(m, e) {
+    if (m !== hovered) {
+      const old = hovered;
+      hovered = m;
+      if (old?.userData.pin) glow(old);
+      if (m?.userData.pin) glow(m);
+    }
+    tag.hidden = !m?.userData.pin;
+    if (!tag.hidden) {
+      const r = view.getBoundingClientRect();
+      tag.textContent = `${m.userData.pin} · ${ROLE[m.userData.pin]}`;
+      tag.style.left = `${e.clientX - r.left + 14}px`;
+      tag.style.top = `${e.clientY - r.top + 14}px`;
+    }
   }
   renderer.domElement.addEventListener('pointerdown', (e) => {
     downAt = [e.clientX, e.clientY];
@@ -336,59 +421,101 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     }
   });
   renderer.domElement.addEventListener('pointermove', (e) => {
-    renderer.domElement.style.cursor = pick(e) ? 'pointer' : '';
+    const o = pick(e)?.object ?? null;
+    renderer.domElement.style.cursor = o ? 'pointer' : '';
+    hover(o, e);
   });
+  renderer.domElement.addEventListener('pointerleave', () => hover(null));
   addEventListener('keydown', (e) => { if (e.key === 'Escape') select(null); });
 
   // ---------- effects ----------
-  let effect = null, t0 = 0, smoke = [];
-  function setLed(v) { fx.ledMat.emissiveIntensity = v * 2; fx.ledLight.intensity = v * 8; }
+  const puff = canvasTexture(128, 128, (c) => {
+    const gr = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+    gr.addColorStop(0.5, 'rgba(255,255,255,0.35)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = gr;
+    c.fillRect(0, 0, 128, 128);
+  });
+  let effect = null, t0 = 0, smoke = [], sparks = null;
+  function setLed(v) { fx.ledMat.emissiveIntensity = v * 6; fx.ledLight.intensity = v * 6; }
   function resetEffects() {
     effect = null;
-    if (fx.ledMat) { fx.ledMat.color.setHex(0xff2020); setLed(0); }
+    if (fx.ledMat) { fx.ledMat.color.setHex(0xff2a2a); fx.ledMat.transmission = 0.55; setLed(0); }
     if (fx.gate) { fx.gate.rotation.z = 0; fx.horn.rotation.y = 0; }
     fx.hand.visible = false;
     board.material.emissive.setHex(0);
-    smoke.forEach((s) => scene.remove(s));
+    smoke.forEach((s) => { scene.remove(s); s.material.dispose(); });
     smoke = [];
+    if (sparks) { scene.remove(sparks); sparks.geometry.dispose(); sparks = null; }
   }
   function playEffect(name) {
     resetEffects();
     effect = name;
     t0 = performance.now();
     if (name === 'led-burnt') {
-      const p = new THREE.Vector3(2.8, 1, -1.2);
-      smoke = Array.from({ length: 6 }, (_, i) =>
-        at(new THREE.Mesh(new THREE.SphereGeometry(0.15 + i * 0.03, 12, 8), mat(0x888888, { transparent: true, opacity: 0.6 })),
-          p.x + (Math.random() - 0.5) * 0.3, p.y + i * 0.15, p.z));
-      smoke.forEach((s) => scene.add(s));
+      smoke = Array.from({ length: 12 }, (_, i) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: 0x3c3c3c, transparent: true, depthWrite: false, opacity: 0 }));
+        s.userData = { delay: i * 0.16, seed: Math.random() * 6 };
+        scene.add(s);
+        return s;
+      });
+    }
+    if (name === 'short') {
+      const n = 30, pos = new Float32Array(n * 3);
+      sparks = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
+        size: 0.18, color: new THREE.Color(6, 3.5, 1), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      sparks.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      sparks.userData.vel = Array.from({ length: n }, () => {
+        const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2.5;
+        return [Math.cos(a) * s, 2.5 + Math.random() * 3, Math.sin(a) * s];
+      });
+      scene.add(sparks);
     }
   }
   function tickEffect() {
-    const t = performance.now() - t0;
+    const t = performance.now() - t0, ts = t / 1000;
     const slideHand = () => { fx.hand.visible = true; fx.hand.position.z = 4 - Math.min(t / 1000, 1) * 3.8; };
+    if (fx.cap) fx.cap.position.y = buttonHeld ? 0.3 : 0.34;
     switch (effect) {
       case 'led-blink': setLed(Math.floor(t / 500) % 2 === 0 ? 1 : 0); break;
       case 'led-on-press': setLed(buttonHeld ? 1 : 0); break;
       case 'led-burnt':
-        if (t < 250) setLed(3); else { setLed(0); fx.ledMat.color.setHex(0x222222); }
-        smoke.forEach((s) => { s.position.y += 0.01; s.material.opacity = Math.max(0, 0.6 - t / 4000); });
+        if (t < 250) setLed(3);
+        else { setLed(0); fx.ledMat.color.setHex(0x3a1a10); fx.ledMat.transmission = 0; }
+        smoke.forEach((s) => {
+          const age = ts - s.userData.delay;
+          if (age < 0) return;
+          s.position.set(2.8 + Math.sin(age * 2 + s.userData.seed) * 0.15 * age, 1.15 + age * 0.55, -1.2 + Math.cos(age * 1.5 + s.userData.seed) * 0.1 * age);
+          s.scale.setScalar(0.45 + age * 0.8);
+          s.material.opacity = Math.max(0, 0.8 * (1 - age / 2.8));
+        });
         break;
       case 'gate-open': {
         slideHand();
         const k = Math.min(Math.max((t - 1000) / 700, 0), 1);
-        fx.gate.rotation.z = k * Math.PI / 2;
-        fx.horn.rotation.y = k * Math.PI / 2;
+        const e = k * k * (3 - 2 * k); // ease in-out
+        fx.gate.rotation.z = e * Math.PI / 2;
+        fx.horn.rotation.y = e * Math.PI / 2;
         break;
       }
       case 'gate-stuck':
         slideHand();
         fx.gate.rotation.z = t > 1000 && t < 2200 ? 0.12 * Math.abs(Math.sin(t / 60)) : 0;
         break;
-      case 'short':
-        board.material.emissive.setHex(0xff0000);
-        board.material.emissiveIntensity = t < 1500 ? Math.floor(t / 150) % 2 : 0;
+      case 'short': {
+        board.material.emissive.setHex(0xff1a00);
+        board.material.emissiveIntensity = t < 1500 ? (Math.floor(t / 150) % 2) * 0.6 : 0;
+        if (sparks) {
+          const pos = sparks.geometry.attributes.position;
+          sparks.userData.vel.forEach(([vx, vy, vz], i) =>
+            pos.setXYZ(i, -3.5 + vx * ts, 0.55 + vy * ts - 4.9 * ts * ts, 1.3 + vz * ts));
+          pos.needsUpdate = true;
+          sparks.material.opacity = Math.max(0, 1 - ts / 1.2);
+        }
         break;
+      }
     }
   }
 
@@ -411,6 +538,11 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     shadows();
     scene.updateMatrixWorld();
     resetEffects();
+    // Frame this level: centre the view on the board plus the level's parts.
+    const bb = new THREE.Box3().setFromObject(board).union(new THREE.Box3().setFromObject(partsGroup));
+    const off = camera.position.clone().sub(controls.target).setLength(Math.max(13.5, bb.getSize(new THREE.Vector3()).x * 1.25));
+    controls.target.x = bb.getCenter(new THREE.Vector3()).x;
+    camera.position.copy(controls.target).add(off);
   }
   function shadows() {
     scene.traverse((o) => { if (o.isMesh && o !== desk) o.castShadow = o.receiveShadow = true; });
@@ -443,6 +575,8 @@ export function createScene(view, { onWiresChanged, onStatus }) {
 
   return {
     loadParts, addWire, clearWires, playEffect, resetEffects, setQuality, pinPos, camera, THREE,
+    debugCounts: () => ({ smoke: smoke.length, sparks: sparks ? 1 : 0 }),
+    pinGlow: (id) => pinMeshes.find((m) => m.userData.pin === id).material.emissive.getHex(),
     wirePins: () => wires.map((w) => w.pins),
     get wires() { return wires; },
   };

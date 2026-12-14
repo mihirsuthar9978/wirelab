@@ -10,6 +10,7 @@
   .labels { position: absolute; top: 0; left: 0; pointer-events: none; }
   .pin { font: 11px sans-serif; color: #fff; background: #000a; padding: 1px 4px; border-radius: 3px; }
   .part { font: bold 12px sans-serif; color: #ffd; background: #0007; padding: 2px 6px; border-radius: 4px; }
+  .hovertag { position: absolute; z-index: 3; pointer-events: none; font: 600 12px system-ui, sans-serif; color: #e6f6ff; background: #0b1220e6; border: 1px solid #22d3ee66; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
   #panel { width: 340px; padding: 16px; overflow: auto; background: #1b1f27; box-sizing: border-box; }
   h1 { font-size: 20px; margin: 0 0 8px; }
   h2 { font-size: 14px; margin: 16px 0 6px; color: #9ab; text-transform: uppercase; letter-spacing: .05em; }
@@ -120,7 +121,8 @@ loadLevel(0);
 // Hook for automated play-through checks.
 window.game = {
   addWire: scene.addWire, loadLevel, program, power, renderProgram,
-  camera: scene.camera, pinPos: scene.pinPos, THREE: scene.THREE, get wires() { return scene.wires; },
+  camera: scene.camera, pinPos: scene.pinPos, THREE: scene.THREE, debugCounts: scene.debugCounts, pinGlow: scene.pinGlow, setQuality: scene.setQuality,
+  get wires() { return scene.wires; },
 };
 </script>
 </body>

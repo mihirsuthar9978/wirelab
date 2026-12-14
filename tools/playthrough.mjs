@@ -41,6 +41,14 @@ for (const [name, lvl, wires, prog, wait] of runs) {
   await shot(name);
   console.log(name, JSON.stringify(r));
 }
+// Rapid re-power: burnt then OK must leave no smoke or sparks behind (Review Focus 3).
+console.log('leftovers after burnt→ok and short→ok:', await ev(`(() => { const out = [];
+  game.loadLevel(0); for (const [a,b] of [['D13','LED.anode'],['LED.cathode','GND']]) game.addWire(a,b);
+  game.program.push('d13_high','wait500','d13_low','wait500'); game.power();
+  game.loadLevel(0); for (const [a,b] of [['D13','R1.a'],['R1.b','LED.anode'],['LED.cathode','GND']]) game.addWire(a,b);
+  game.program.push('d13_high','wait500','d13_low','wait500'); game.power(); out.push(game.debugCounts());
+  game.loadLevel(2); game.addWire('5V','GND'); game.power(); const during = game.debugCounts();
+  game.loadLevel(2); out.push(game.debugCounts()); return JSON.stringify({ after: out, duringShort: during }); })()`));
 // Level switching must not leave labels from earlier levels behind.
 console.log('labels in DOM after level 3:', await ev(`document.querySelectorAll('.labels .part').length`));
 console.log('errors:', JSON.stringify(errors));

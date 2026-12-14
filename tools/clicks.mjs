@@ -19,7 +19,18 @@ const click = async (p) => { await mouse(p, 'mousePressed'); await mouse(p, 'mou
 await send('Page.navigate', { url: 'http://127.0.0.1:8765/' });
 await sleep(4000);
 await click(await ev(toScreen(`game.pinPos('D13')`)));
+const d13 = await ev(toScreen(`game.pinPos('D13')`));
+await mouse([d13[0] + 3, d13[1] + 2], 'mouseMoved'); await sleep(150);
+console.log('hover tag:', await ev(`(() => { const t = document.querySelector('.hovertag'); return t.hidden ? 'hidden' : t.textContent; })()`));
 console.log('status after first click:', await ev(`document.getElementById('status').textContent`));
+const r1a = await ev(toScreen(`game.pinPos('R1.a')`));
+await mouse(d13, 'mouseMoved'); await sleep(100);
+const onSel = await ev(`game.pinGlow('D13')`);
+await mouse(r1a, 'mouseMoved'); await sleep(100);
+const hov = await ev(`game.pinGlow('R1.a')`), selKept = await ev(`game.pinGlow('D13')`);
+await mouse([20, 500], 'mouseMoved'); await sleep(100);
+console.log('glow: selected+hovered', onSel.toString(16), '| hovered other', hov.toString(16), '| selected kept', selKept.toString(16),
+  '| after leaving', (await ev(`game.pinGlow('R1.a')`)).toString(16), (await ev(`game.pinGlow('D13')`)).toString(16));
 await click(await ev(toScreen(`game.pinPos('R1.a')`)));
 console.log('wires after pin→pin:', await ev(`JSON.stringify(game.wires.map(w => w.pins))`));
 await click(await ev(toScreen(`game.wires[0].mesh.geometry.parameters.path.getPoint(0.5)`)));
