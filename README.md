@@ -1,4 +1,4 @@
-# Repair Bench
+# Indus Wirelab
 
 A 3D game in the browser: wire a microcontroller, choose code blocks, then press **Power** to see whether the gadget works. It has three levels: blink an LED, a button with a pull-up, and a distance sensor that opens a servo gate.
 

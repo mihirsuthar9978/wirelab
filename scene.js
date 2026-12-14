@@ -98,7 +98,7 @@ function pcbTexture() {
     g.strokeStyle = '#e8efe9';
     g.lineWidth = 3;
     g.font = 'bold 34px system-ui, sans-serif';
-    g.fillText('REPAIR BENCH', px(-5.4), pz(-1.05));
+    g.fillText('INDUS WIRELAB', px(-5.4), pz(-1.05));
     g.font = '28px system-ui, sans-serif';
     g.fillText('DEV BOARD  rev B', px(-5.4), pz(-0.8));
     g.font = 'bold 30px system-ui, sans-serif';
