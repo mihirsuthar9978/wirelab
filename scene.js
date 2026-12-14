@@ -378,7 +378,16 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     const r = renderer.domElement.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    return ray.intersectObjects([...pinMeshes, ...wires.map((w) => w.mesh), ...(fx.buttonParts ?? [])], false)[0];
+    const hit = ray.intersectObjects([...pinMeshes, ...wires.map((w) => w.mesh), ...(fx.buttonParts ?? [])], false)[0];
+    if (e.pointerType !== 'touch' || hit?.object.userData.pin || hit?.object.userData.button) return hit;
+    // Fingers are wider than pins: on touch, take the nearest pin within 28 px of the tap.
+    let best = null, bestD = 28;
+    for (const m of pinMeshes) {
+      const v = m.getWorldPosition(new THREE.Vector3()).project(camera);
+      const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - e.clientX, r.top + (1 - v.y) / 2 * r.height - e.clientY);
+      if (d < bestD) { best = m; bestD = d; }
+    }
+    return best ? { object: best } : hit;
   }
   const glow = (m) => m.material.emissive.setHex(m === selected ? SELECT : m === hovered ? HOVER : 0);
   function select(m) {
@@ -413,8 +422,9 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     if (!downAt) return;
     const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
     downAt = null;
-    if (moved > 5 || e.target !== renderer.domElement) return;
+    if (moved > (e.pointerType === 'touch' ? 12 : 5) || e.target !== renderer.domElement) return;
     const o = pick(e)?.object;
+    if (e.pointerType === 'touch') hover(o?.userData.pin ? o : null, e); // no hover on touch: show the pin's tag on tap
     if (o?.userData.pin) {
       if (!selected) return select(o);
       const a = selected.userData.pin;
@@ -431,7 +441,8 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     renderer.domElement.style.cursor = o ? 'pointer' : '';
     hover(o, e);
   });
-  renderer.domElement.addEventListener('pointerleave', () => hover(null));
+  // Touch fires pointerleave right after every tap, which would hide the tag the tap just showed.
+  renderer.domElement.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hover(null); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') select(null); });
   // A hold can end without a pointerup (alt-tab, touch cancel).
   const release = () => { buttonHeld = false; controls.enabled = true; downAt = null; };
@@ -549,13 +560,23 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     shadows();
     scene.updateMatrixWorld();
     resetEffects();
-    // Frame this level: centre the view on the board plus the level's parts.
-    const bb = new THREE.Box3().setFromObject(board).union(new THREE.Box3().setFromObject(partsGroup));
-    const off = camera.position.clone().sub(controls.target).setLength(Math.max(13.5, bb.getSize(new THREE.Vector3()).x * 1.25));
+    levelBox = new THREE.Box3().setFromObject(board).union(new THREE.Box3().setFromObject(partsGroup));
+    frame();
+  }
+  // Centre the view on the board plus the level's parts, far enough back that their width fits this screen's shape.
+  let levelBox = null, framedWidth = 0;
+  function frame() {
+    if (!levelBox) return;
+    framedWidth = view.clientWidth;
+    const halfW = levelBox.getSize(new THREE.Vector3()).x / 2 * 1.06;
+    const tanHalfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+    const dist = Math.max(13.5, halfW / tanHalfH + 1);
+    controls.maxDistance = Math.max(22, dist * 1.3);
+    const off = camera.position.clone().sub(controls.target).setLength(dist);
     // Spend any leftover orbit/pan momentum first, or damping drifts the new framing.
     controls.enableDamping = false;
     controls.update();
-    controls.target.set(bb.getCenter(new THREE.Vector3()).x, 0, 0);
+    controls.target.set(levelBox.getCenter(new THREE.Vector3()).x, 0, 0);
     camera.position.copy(controls.target).add(off);
     controls.update();
     controls.enableDamping = true;
@@ -572,6 +593,8 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     labels.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    // Reframe when the width changes (rotation, window resize), not when a phone's address bar only changes the height.
+    if (w !== framedWidth) frame();
   }
   function setQuality(q) {
     high = q === 'high';
@@ -592,6 +615,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   return {
     loadParts, addWire, clearWires, playEffect, resetEffects, setQuality, pinPos, camera, THREE,
     debugCounts: () => ({ smoke: smoke.length, sparks: sparks ? 1 : 0, held: buttonHeld, ...renderer.info.memory }),
+    partPins: () => pinMeshes.filter((m) => !boardPins.includes(m)).map((m) => m.userData.pin),
     pinGlow: (id) => pinMeshes.find((m) => m.userData.pin === id).material.emissive.getHex(),
     wirePins: () => wires.map((w) => w.pins),
     get wires() { return wires; },

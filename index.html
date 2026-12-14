@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1014">
+<meta name="description" content="Wire a microcontroller, pick code blocks and power up three gadgets on a 3D workbench. Runs in the browser on desktop and phone.">
 <title>Indus Wirelab — wire and fix embedded gadgets in 3D</title>
 <style>
   :root {
@@ -25,12 +27,12 @@
   svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ---- scene ---- */
-  #view { flex: 1; position: relative; overflow: hidden; }
+  #view { flex: 1; position: relative; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #status { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none;
     padding: 8px 12px; border-radius: 10px; background: rgba(21, 24, 29, 0.88); border: 1px solid var(--line);
     color: var(--text-2); font-size: 13px; white-space: nowrap; transition: color 120ms var(--ease), border-color 120ms var(--ease); }
   #status.active { color: var(--text); border-color: rgba(34, 211, 238, 0.4); }
-  .labels { position: absolute; top: 0; left: 0; pointer-events: none; }
+  .labels { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1; } /* own stacking context: CSS2D sets big z-indexes per label */
   .pin { font: 500 11px/1 var(--mono); color: var(--text); background: rgba(14, 16, 20, 0.84); border: 1px solid var(--line);
     padding: 3px 4px; border-radius: 4px; }
   .part { font: 500 12px/1 system-ui, sans-serif; color: var(--text); background: rgba(14, 16, 20, 0.78); border: 1px solid var(--line);
@@ -131,6 +133,27 @@
   .seg button { height: 26px; padding: 0 12px; border-radius: 6px; font-size: 12px; color: var(--text-3); transition: background-color 120ms var(--ease), color 120ms var(--ease); }
   .seg button[aria-pressed="true"] { background: var(--raised-2); color: var(--text); }
 
+  /* Phones and portrait tablets: bench on top, panel below. The scene stays on screen while the panel scrolls. */
+  @media (max-width: 760px), (orientation: portrait) and (max-width: 1100px) {
+    body { flex-direction: column; height: 100dvh; }
+    #view { flex: none; height: 52dvh; min-height: 280px; }
+    #panel { width: 100%; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
+    .scroll { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+    footer { padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
+    #status { top: 12px; max-width: calc(100% - 24px); white-space: normal; text-align: center; }
+    #tip { left: 12px; right: 12px; bottom: 12px; width: auto; padding: 16px; }
+    #tip h3 { margin-bottom: 8px; }
+    #tip p { margin-bottom: 12px; }
+    .pin { font-size: 10px; padding: 2px 3px; }
+    .part { font-size: 11px; padding: 3px 6px; }
+  }
+  /* Finger-sized controls on touch screens. */
+  @media (pointer: coarse) {
+    .chip, .lvl, .quiet button, .sibling, #next { min-height: 44px; }
+    .seg button { height: 44px; padding: 0 16px; }
+    #program li { grid-template-columns: 24px 8px 1fr 44px; min-height: 44px; }
+    #program .rm { width: 44px; height: 44px; }
+  }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -156,15 +179,15 @@
 </svg>
 
 <div id="view">
-  <div id="status" role="status">Click a pin, then another pin, to run a wire</div>
+  <div id="status" role="status" data-touch="Tap a pin, then another pin, to run a wire">Click a pin, then another pin, to run a wire</div>
   <div id="tip" role="dialog" aria-labelledby="tip-h">
     <h3 id="tip-h">How to repair a gadget</h3>
     <ol>
-      <li><b>1</b><span>Click a pin, then another pin, to run a wire</span></li>
-      <li><b>2</b><span>Add blocks on the right to build the program</span></li>
+      <li><b>1</b><span data-touch="Tap a pin, then another pin, to run a wire">Click a pin, then another pin, to run a wire</span></li>
+      <li><b>2</b><span data-touch="Add blocks below to build the program">Add blocks on the right to build the program</span></li>
       <li><b>3</b><span>Press Power and watch the bench</span></li>
     </ol>
-    <p>Click a wire to remove it. Drag to orbit, scroll to zoom, hover a pin to see what it does.</p>
+    <p data-touch="Tap a wire to remove it. Drag to orbit, pinch to zoom, tap a pin to see what it does.">Click a wire to remove it. Drag to orbit, scroll to zoom, hover a pin to see what it does.</p>
     <button id="tipOk" class="chip" style="justify-content:center">Got it</button>
   </div>
 </div>
@@ -185,7 +208,7 @@
       <p id="goal"></p>
     </section>
 
-    <div class="sec"><h2>Blocks</h2><span>click to add</span></div>
+    <div class="sec"><h2>Blocks</h2><span data-touch="tap to add">click to add</span></div>
     <div id="palette"></div>
 
     <div class="sec"><h2>Program</h2><span>loops forever</span></div>
@@ -214,6 +237,8 @@ import { LEVELS, check } from './levels.js';
 import { createScene } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
+const touch = matchMedia('(pointer: coarse)').matches;
+if (touch) document.querySelectorAll('[data-touch]').forEach((el) => { el.textContent = el.dataset.touch; });
 const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 const HELP = $('status').textContent;
 const KIND = { d13_high: 'out', d13_low: 'out', d12_high: 'out', wait500: 'wait', d2_input: 'in', d2_pullup: 'in', if_low: 'in', if_high: 'in',
@@ -223,7 +248,9 @@ const program = [];
 const done = new Set(); // this session only
 const scene = createScene($('view'), {
   onWiresChanged: () => changed(),
-  onStatus: (text) => { $('status').textContent = text ?? HELP; $('status').classList.toggle('active', !!text); },
+  onStatus: (text) => {
+    if (text && touch) text = text.replace('click', 'tap').replace(' (Esc to cancel).', '.');
+    $('status').textContent = text ?? HELP; $('status').classList.toggle('active', !!text); },
 });
 
 // #next lives inside the result card; keep one element so its id stays stable.
@@ -324,12 +351,14 @@ document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
   scene.setQuality(b.dataset.q);
 }));
+// Phones and tablets start on Low (no shadows or glow) to keep them cool and smooth; they can switch to High.
+if (touch) document.querySelector('.seg [data-q=low]').click();
 loadLevel(0);
 
 // Hook for automated play-through checks.
 window.game = {
   addWire: scene.addWire, loadLevel, program, power, renderProgram,
-  camera: scene.camera, pinPos: scene.pinPos, THREE: scene.THREE, debugCounts: scene.debugCounts, pinGlow: scene.pinGlow, setQuality: scene.setQuality,
+  camera: scene.camera, pinPos: scene.pinPos, THREE: scene.THREE, debugCounts: scene.debugCounts, pinGlow: scene.pinGlow, partPins: scene.partPins, setQuality: scene.setQuality,
   get wires() { return scene.wires; },
 };
 </script>
