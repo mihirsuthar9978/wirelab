@@ -9,7 +9,7 @@
     /* Graphite ramp, one accent, semantic tones. */
     --bg: #0e1014; --surface: #15181d; --raised: #1c2027; --raised-2: #232832;
     --line: rgba(230, 237, 243, 0.08); --line-2: rgba(230, 237, 243, 0.14);
-    --text: #e6edf3; --text-2: #9aa4b2; --text-3: #6b7480;
+    --text: #e6edf3; --text-2: #9aa4b2; --text-3: #858e9a;
     --accent: #22d3ee; --accent-ink: #062a33;
     --ok: #3fb97a; --ok-bg: rgba(63, 185, 122, 0.1); --warn: #e0a43a; --warn-bg: rgba(224, 164, 58, 0.1);
     --k-out: #4f9dff; --k-wait: #e0a43a; --k-in: #3fb97a; --k-sense: #a78bfa;
@@ -223,11 +223,13 @@ next.id = 'next';
 next.hidden = true;
 next.innerHTML = `Next level ${icon('arrow')}`;
 next.onclick = () => loadLevel(levelIdx + 1);
+document.body.append(next);
 
 function changed() {
   scene.resetEffects();
-  $('result').replaceChildren();
   next.hidden = true;
+  document.body.append(next); // park it outside the card so #next always exists
+  $('result').replaceChildren();
   $('power').classList.remove('live');
 }
 function renderLevels() {
@@ -264,6 +266,8 @@ function renderProgram(added) {
   }));
 }
 function loadLevel(i) {
+  // Level cards and Next are rebuilt or removed below; hand focus to the new current card.
+  const refocus = document.activeElement?.closest('#levels, #result');
   levelIdx = i;
   const L = LEVELS[i];
   program.length = 0;
@@ -281,6 +285,7 @@ function loadLevel(i) {
   renderLevels();
   renderProgram();
   changed();
+  if (refocus) $('levels').children[i].focus();
 }
 function power() {
   const r = check(levelIdx, scene.wirePins(), program);

@@ -10,6 +10,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------- small helpers ----------
+function dispose(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material ?? [])) { m.map?.dispose(); m.dispose(); }
+  });
+}
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, ...extra });
 const metal = (color, roughness = 0.3) => mat(color, { metalness: 1, roughness });
 const rbox = (w, h, d, m, r = Math.min(w, h, d) * 0.2) => new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m);
@@ -343,12 +349,12 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     // Plug housings are not pickable, so a pin under a plug can still take another wire.
     const plugs = [p, q].map((v) => at(rbox(0.11, 0.28, 0.11, mat(0x141414, { roughness: 0.5 }), 0.02), v.x, v.y + 0.16, v.z));
     const parts = [mesh, ...plugs];
-    parts.forEach((o) => { o.castShadow = high; scene.add(o); });
+    parts.forEach((o) => { o.castShadow = o.receiveShadow = true; scene.add(o); });
     wires.push({ pins: [a, b], mesh, parts });
     onWiresChanged();
   }
   function removeWire(w) {
-    w.parts.forEach((o) => { scene.remove(o); o.geometry.dispose(); });
+    w.parts.forEach((o) => { scene.remove(o); dispose(o); });
     wires = wires.filter((x) => x !== w);
     onWiresChanged();
   }
@@ -427,6 +433,10 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   });
   renderer.domElement.addEventListener('pointerleave', () => hover(null));
   addEventListener('keydown', (e) => { if (e.key === 'Escape') select(null); });
+  // A hold can end without a pointerup (alt-tab, touch cancel).
+  const release = () => { buttonHeld = false; controls.enabled = true; downAt = null; };
+  addEventListener('blur', release);
+  addEventListener('pointercancel', release);
 
   // ---------- effects ----------
   const puff = canvasTexture(128, 128, (c) => {
@@ -447,7 +457,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     board.material.emissive.setHex(0);
     smoke.forEach((s) => { scene.remove(s); s.material.dispose(); });
     smoke = [];
-    if (sparks) { scene.remove(sparks); sparks.geometry.dispose(); sparks = null; }
+    if (sparks) { scene.remove(sparks); dispose(sparks); sparks = null; }
   }
   function playEffect(name) {
     resetEffects();
@@ -527,6 +537,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     const lbls = [];
     partsGroup.traverse((o) => o.isCSS2DObject && lbls.push(o));
     lbls.forEach((o) => o.removeFromParent());
+    dispose(partsGroup);
     partsGroup.clear();
     for (const k of Object.keys(fx)) if (k !== 'hand') delete fx[k];
     pinMeshes = [...boardPins];
@@ -541,8 +552,13 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     // Frame this level: centre the view on the board plus the level's parts.
     const bb = new THREE.Box3().setFromObject(board).union(new THREE.Box3().setFromObject(partsGroup));
     const off = camera.position.clone().sub(controls.target).setLength(Math.max(13.5, bb.getSize(new THREE.Vector3()).x * 1.25));
-    controls.target.x = bb.getCenter(new THREE.Vector3()).x;
+    // Spend any leftover orbit/pan momentum first, or damping drifts the new framing.
+    controls.enableDamping = false;
+    controls.update();
+    controls.target.set(bb.getCenter(new THREE.Vector3()).x, 0, 0);
     camera.position.copy(controls.target).add(off);
+    controls.update();
+    controls.enableDamping = true;
   }
   function shadows() {
     scene.traverse((o) => { if (o.isMesh && o !== desk) o.castShadow = o.receiveShadow = true; });
@@ -575,7 +591,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
 
   return {
     loadParts, addWire, clearWires, playEffect, resetEffects, setQuality, pinPos, camera, THREE,
-    debugCounts: () => ({ smoke: smoke.length, sparks: sparks ? 1 : 0 }),
+    debugCounts: () => ({ smoke: smoke.length, sparks: sparks ? 1 : 0, held: buttonHeld, ...renderer.info.memory }),
     pinGlow: (id) => pinMeshes.find((m) => m.userData.pin === id).material.emissive.getHex(),
     wirePins: () => wires.map((w) => w.pins),
     get wires() { return wires; },
