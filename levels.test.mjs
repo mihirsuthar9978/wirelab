@@ -63,3 +63,80 @@ test('level1 incomplete circuit', () => {
 test('level1 extra harmless wire', () => {
   assert.equal(check(0, [...L1_OK, ['GND', 'LED.cathode']], BLINK).ok, true);
 });
+
+const L2_OK = [...L1_OK, ['D2', 'BTN.a'], ['BTN.b', 'GND']];
+const L2_PROG = ['d2_pullup', 'if_low'];
+
+test('level2 passes', () => {
+  assert.deepEqual(check(1, L2_OK, L2_PROG), { ok: true, effect: 'led-on-press', hint: '' });
+});
+
+test('level2 button missing', () => {
+  const r = check(1, L1_OK, L2_PROG);
+  assert.equal(r.effect, 'led-dark');
+  assert.match(r.hint, /between D2 and GND/);
+});
+
+test('level2 D2 wired straight to GND is not a button', () => {
+  assert.match(check(1, [...L1_OK, ['D2', 'GND']], L2_PROG).hint, /between D2 and GND/);
+});
+
+test('level2 floating pin', () => {
+  assert.match(check(1, L2_OK, ['d2_input', 'if_low']).hint, /floating/);
+});
+
+test('level2 wrong level check', () => {
+  assert.match(check(1, L2_OK, ['d2_pullup', 'if_high']).hint, /pressed reads LOW/);
+});
+
+test('level2 blocks in wrong order', () => {
+  assert.match(check(1, L2_OK, ['if_low', 'd2_pullup']).hint, /Program/);
+});
+
+test('level2 LED circuit still checked', () => {
+  assert.equal(check(1, [['D13', 'LED.anode'], ['LED.cathode', 'GND'], ['D2', 'BTN.a'], ['BTN.b', 'GND']], L2_PROG).effect, 'led-burnt');
+});
+
+const L3_OK = [
+  ['US.vcc', '5V'], ['US.gnd', 'GND'], ['US.trig', 'D7'], ['US.echo', 'D8'],
+  ['SV.sig', 'D9'], ['SV.vcc', '5V'], ['SV.gnd', 'GND'],
+];
+const L3_PROG = ['read_dist', 'if_close'];
+const without = (pair) => L3_OK.filter((w) => w !== pair);
+
+test('level3 passes', () => {
+  assert.deepEqual(check(2, L3_OK, L3_PROG), { ok: true, effect: 'gate-open', hint: '' });
+});
+
+test('level3 trig and echo swapped', () => {
+  const w = [...without(L3_OK[2]).filter((x) => x !== L3_OK[3]), ['US.trig', 'D8'], ['US.echo', 'D7']];
+  const r = check(2, w, L3_PROG);
+  assert.equal(r.effect, 'gate-stuck');
+  assert.match(r.hint, /swapped/);
+});
+
+test('level3 sensor unpowered', () => {
+  assert.match(check(2, without(L3_OK[0]), L3_PROG).hint, /distance sensor has no power/);
+});
+
+test('level3 servo unpowered', () => {
+  assert.match(check(2, without(L3_OK[6]), L3_PROG).hint, /servo has no power/);
+});
+
+test('level3 servo signal missing', () => {
+  assert.match(check(2, without(L3_OK[4]), L3_PROG).hint, /isn't on D9/);
+});
+
+test('level3 always-open servo', () => {
+  const r = check(2, L3_OK, ['read_dist', 'servo90']);
+  assert.equal(r.effect, 'gate-stuck');
+  assert.match(r.hint, /only when something is close/);
+});
+
+test('level3 5V to GND short', () => {
+  assert.equal(check(2, [...L3_OK, ['5V', 'GND']], L3_PROG).effect, 'short');
+});
+
+test('level3 empty program', () => {
+  assert.match(check(2, L3_OK, []).hint, /Program/);
+});
