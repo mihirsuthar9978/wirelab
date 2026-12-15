@@ -1,7 +1,8 @@
 // Game rules: pure functions, no DOM, so Node can test them.
+// A plain script (no export) so index.html works opened straight from disk; it publishes globalThis.Wirelab.
 // shortcut: rule-based checks per level, not circuit simulation (per spec); upgrade only if free-form circuits are wanted.
 
-export function normalizeWires(wires) {
+function normalizeWires(wires) {
   const seen = new Set();
   return wires.filter(([a, b]) => {
     const key = [a, b].sort().join('|');
@@ -19,9 +20,9 @@ function joiner(wires) {
   return (a, b) => find(a) === find(b);
 }
 
-export const connected = (wires, a, b) => joiner(wires)(a, b);
+const connected = (wires, a, b) => joiner(wires)(a, b);
 
-export function hasSeq(program, seq) {
+function hasSeq(program, seq) {
   let i = 0;
   for (const step of program) if (step === seq[i]) i++;
   return i === seq.length;
@@ -90,7 +91,7 @@ function buzzerCircuit(same) {
   return null;
 }
 
-export const LEVELS = [
+const LEVELS = [
   {
     id: 1,
     title: 'Blink',
@@ -381,4 +382,6 @@ export const LEVELS = [
 ];
 
 
-export const check = (levelIndex, wires, program) => LEVELS[levelIndex].check(normalizeWires(wires), program);
+const check = (levelIndex, wires, program) => LEVELS[levelIndex].check(normalizeWires(wires), program);
+
+globalThis.Wirelab = { LEVELS, check, normalizeWires, connected, hasSeq };

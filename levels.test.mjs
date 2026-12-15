@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeWires, check, LEVELS } from './levels.js';
+import './levels.js';
+const { normalizeWires, check, LEVELS } = globalThis.Wirelab;
 
 const L1_OK = [['D13', 'R1.a'], ['R1.b', 'LED.anode'], ['LED.cathode', 'GND']];
 const BLINK = ['d13_high', 'wait500', 'd13_low', 'wait500'];

@@ -1,14 +1,7 @@
 // All Three.js code: scene, parts, wires, picking, effects. index.html drives it through createScene().
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-
+// A plain script so index.html works opened straight from disk: the page imports Three.js and hands it in here.
+globalThis.makeWirelabScene = (THREE, { OrbitControls, CSS2DRenderer, CSS2DObject, RoomEnvironment, RoundedBoxGeometry,
+  EffectComposer, RenderPass, UnrealBloomPass, OutputPass }) => {
 // ---------- small helpers ----------
 function dispose(root) {
   root.traverse((o) => {
@@ -130,7 +123,7 @@ function chipTexture() {
 }
 
 // ---------- scene ----------
-export function createScene(view, { onWiresChanged, onStatus }) {
+function createScene(view, { onWiresChanged, onStatus }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -705,3 +698,5 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     get wires() { return wires; },
   };
 }
+return createScene;
+};
