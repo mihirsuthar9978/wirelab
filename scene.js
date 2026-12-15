@@ -243,6 +243,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     },
     LED(g) {
       g.position.set(2.8, 0, -1.2);
+      fx.led = g;
       // Anode is the longer, bent leg; cathode side of the rim is flat.
       g.add(tube([[-0.1, 0.5, 0], [-0.1, 0.3, 0], [-0.25, 0.14, 0], [-0.25, 0.0, 0]], 0.018, leadM));
       g.add(tube([[0.1, 0.5, 0], [0.1, 0.25, 0], [0.25, 0.12, 0], [0.25, 0.02, 0]], 0.018, leadM));
@@ -275,6 +276,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     },
     US(g) {
       g.position.set(1.5, 0, -1);
+      fx.sensor = g;
       const face = canvasTexture(512, 210, (c, w, h) => {
         c.fillStyle = '#1d5fb8'; c.fillRect(0, 0, w, h);
         c.fillStyle = '#e8f0ff'; c.font = 'bold 20px system-ui, sans-serif'; c.textAlign = 'center';
@@ -298,6 +300,26 @@ export function createScene(view, { onWiresChanged, onStatus }) {
       g.add(label('DISTANCE SENSOR', 'part', 1.3));
       [['vcc', 'VCC'], ['trig', 'TRIG'], ['echo', 'ECHO'], ['gnd', 'GND']].forEach(([p, t], i) =>
         addPin(`US.${p}`, g, -0.75 + i * 0.5, 0.1, 0.35, t));
+    },
+    BZ(g) {
+      g.position.set(1.5, 0, 1.4);
+      // Passive piezo buzzer: black can with a sound hole, + marked on top.
+      fx.buzzer = at(new THREE.Group(), 0, 0, 0);
+      fx.buzzer.add(at(cyl(0.38, 0.38, 0.45, mat(0x141414, { roughness: 0.55 }), 40), 0, 0.3, 0));
+      fx.buzzer.add(at(cyl(0.07, 0.07, 0.01, mat(0x000000), 20), 0, 0.53, 0));
+      g.add(fx.buzzer);
+      for (const x of [-0.12, 0.12]) g.add(tube([[x, 0.08, 0], [x * 2.5, 0.05, 0], [x * 3.5, 0.05, 0]], 0.018, leadM));
+      // Sound rings, scaled and faded by the buzz effect.
+      fx.rings = [0, 1, 2].map(() => {
+        const r = at(new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.02, 8, 48),
+          new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0 })), 0, 0.56, 0);
+        r.rotation.x = Math.PI / 2;
+        g.add(r);
+        return r;
+      });
+      g.add(label('BUZZER · passive', 'part', 1.05));
+      addPin('BZ.pos', g, -0.42, 0.05, 0, '+');
+      addPin('BZ.neg', g, 0.42, 0.05, 0, '−');
     },
     SV(g) {
       g.position.set(1.5, 0, 1.6);
@@ -351,14 +373,38 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     const parts = [mesh, ...plugs];
     parts.forEach((o) => { o.castShadow = o.receiveShadow = true; scene.add(o); });
     wires.push({ pins: [a, b], mesh, parts });
+    updateTips();
     onWiresChanged();
   }
   function removeWire(w) {
     w.parts.forEach((o) => { scene.remove(o); dispose(o); });
     wires = wires.filter((x) => x !== w);
+    updateTips();
     onWiresChanged();
   }
   function clearWires() { [...wires].forEach(removeWire); }
+
+  // ---------- tips beside parts ----------
+  // Each tip counts how many of its part's legs have a wire. It never says whether the wiring is right; Power does that.
+  let tips = []; // { id, el }
+  function updateTips() {
+    const used = new Set(wires.flatMap((w) => w.pins));
+    for (const { id, el } of tips) {
+      const pins = pinMeshes.map((m) => m.userData.pin).filter((p) => p.startsWith(`${id}.`));
+      const n = pins.filter((p) => used.has(p)).length;
+      el.classList.toggle('wired', n === pins.length);
+      el.lastChild.textContent = n === pins.length ? `✓ all ${n} legs wired` : `${n}/${pins.length} legs wired`;
+    }
+  }
+  function addTip(id, g, text) {
+    const el = document.createElement('div');
+    el.className = 'tip';
+    el.append(Object.assign(document.createElement('span'), { textContent: text }), document.createElement('b'));
+    const o = new CSS2DObject(el);
+    o.position.y = new THREE.Box3().setFromObject(g).max.y - g.position.y + 0.95;
+    g.add(o);
+    tips.push({ id, el });
+  }
 
   // ---------- picking and hover ----------
   const ROLE = {
@@ -366,6 +412,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     'R1.a': 'resistor end', 'R1.b': 'resistor end', 'LED.anode': 'LED + (long leg)', 'LED.cathode': 'LED − (short leg)',
     'BTN.a': 'button leg', 'BTN.b': 'button leg', 'US.vcc': 'sensor power', 'US.trig': 'trigger in', 'US.echo': 'echo out',
     'US.gnd': 'sensor ground', 'SV.sig': 'servo signal', 'SV.vcc': 'servo power', 'SV.gnd': 'servo ground',
+    'BZ.pos': 'buzzer + (tone pin)', 'BZ.neg': 'buzzer −',
   };
   const tag = document.createElement('div');
   tag.className = 'hovertag';
@@ -458,12 +505,15 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     c.fillStyle = gr;
     c.fillRect(0, 0, 128, 128);
   });
-  let effect = null, t0 = 0, smoke = [], sparks = null;
+  let effect = null, t0 = 0, smoke = [], sparks = null, toggled = false, wasHeld = false;
   function setLed(v) { fx.ledMat.emissiveIntensity = v * 6; fx.ledLight.intensity = v * 6; }
   function resetEffects() {
     effect = null;
+    toggled = wasHeld = false;
     if (fx.ledMat) { fx.ledMat.color.setHex(0xff2a2a); fx.ledMat.transmission = 0.55; setLed(0); }
     if (fx.gate) { fx.gate.rotation.z = 0; fx.horn.rotation.y = 0; }
+    fx.rings?.forEach((r) => { r.material.opacity = 0; });
+    if (fx.buzzer) fx.buzzer.position.x = 0;
     fx.hand.visible = false;
     board.material.emissive.setHex(0);
     smoke.forEach((s) => { scene.remove(s); s.material.dispose(); });
@@ -497,18 +547,47 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   }
   function tickEffect() {
     const t = performance.now() - t0, ts = t / 1000;
-    const slideHand = () => { fx.hand.visible = true; fx.hand.position.z = 4 - Math.min(t / 1000, 1) * 3.8; };
+    // The hand is what the distance sensor sees, so it only appears in front of one.
+    const slideHand = () => { if (fx.sensor) { fx.hand.visible = true; fx.hand.position.z = 4 - Math.min(t / 1000, 1) * 3.8; } };
+    const swing = (e) => { fx.gate.rotation.z = e * Math.PI / 2; fx.horn.rotation.y = e * Math.PI / 2; };
+    // Step the gate toward open or shut a little each frame, like a real servo.
+    const ease = (open) => swing(THREE.MathUtils.clamp(fx.gate.rotation.z / (Math.PI / 2) + (open ? 0.06 : -0.06), 0, 1));
     if (fx.cap) fx.cap.position.y = buttonHeld ? 0.3 : 0.34;
     switch (effect) {
       case 'led-blink': setLed(Math.floor(t / 500) % 2 === 0 ? 1 : 0); break;
       case 'led-on-press': setLed(buttonHeld ? 1 : 0); break;
+      case 'led-toggle':
+        if (buttonHeld && !wasHeld) toggled = !toggled;
+        wasHeld = buttonHeld;
+        setLed(toggled ? 1 : 0);
+        break;
+      case 'led-on-close': slideHand(); setLed(t > 1000 ? 1 : 0); break;
+      case 'gate-on-press': ease(buttonHeld); break;
+      case 'gate-sweep': ease(Math.floor(t / 1000) % 2 === 0); break;
+      case 'gate-toggle':
+        if (buttonHeld && !wasHeld) toggled = !toggled;
+        wasHeld = buttonHeld;
+        ease(toggled);
+        break;
+      case 'buzz-on-close':
+        slideHand();
+        if (t < 1000) break;
+        // Beep 200 ms on, 200 ms off: rings spread while on, the can shivers.
+        fx.buzzer.position.x = Math.floor(t / 200) % 2 === 0 ? Math.sin(t) * 0.015 : 0;
+        fx.rings.forEach((r, i) => {
+          const k = ((t / 600) + i / 3) % 1;
+          r.scale.setScalar(1 + k * 1.6);
+          r.material.opacity = (1 - k) * 0.8;
+        });
+        break;
       case 'led-burnt':
         if (t < 250) setLed(3);
         else { setLed(0); fx.ledMat.color.setHex(0x3a1a10); fx.ledMat.transmission = 0; }
         smoke.forEach((s) => {
           const age = ts - s.userData.delay;
           if (age < 0) return;
-          s.position.set(2.8 + Math.sin(age * 2 + s.userData.seed) * 0.15 * age, 1.15 + age * 0.55, -1.2 + Math.cos(age * 1.5 + s.userData.seed) * 0.1 * age);
+          const { x, z } = fx.led.position;
+          s.position.set(x + Math.sin(age * 2 + s.userData.seed) * 0.15 * age, 1.15 + age * 0.55, z + Math.cos(age * 1.5 + s.userData.seed) * 0.1 * age);
           s.scale.setScalar(0.45 + age * 0.8);
           s.material.opacity = Math.max(0, 0.8 * (1 - age / 2.8));
         });
@@ -517,8 +596,7 @@ export function createScene(view, { onWiresChanged, onStatus }) {
         slideHand();
         const k = Math.min(Math.max((t - 1000) / 700, 0), 1);
         const e = k * k * (3 - 2 * k); // ease in-out
-        fx.gate.rotation.z = e * Math.PI / 2;
-        fx.horn.rotation.y = e * Math.PI / 2;
+        swing(e);
         break;
       }
       case 'gate-stuck':
@@ -541,7 +619,8 @@ export function createScene(view, { onWiresChanged, onStatus }) {
   }
 
   // ---------- parts, quality, loop ----------
-  function loadParts(ids) {
+  // place: optional { partId: [x, z] } so a level can move a part out of another's way.
+  function loadParts(ids, place = {}, tipText = {}) {
     clearWires();
     select(null);
     // CSS2D labels only leave the DOM when removed themselves, not with their parent.
@@ -552,14 +631,19 @@ export function createScene(view, { onWiresChanged, onStatus }) {
     partsGroup.clear();
     for (const k of Object.keys(fx)) if (k !== 'hand') delete fx[k];
     pinMeshes = [...boardPins];
+    tips = [];
     for (const id of ids) {
       const g = new THREE.Group();
       BUILD[id](g);
+      if (place[id]) g.position.set(place[id][0], 0, place[id][1]);
       partsGroup.add(g);
+      g.updateMatrixWorld(true);
+      if (tipText[id]) addTip(id, g, tipText[id]);
     }
     shadows();
     scene.updateMatrixWorld();
     resetEffects();
+    updateTips();
     levelBox = new THREE.Box3().setFromObject(board).union(new THREE.Box3().setFromObject(partsGroup));
     frame();
   }

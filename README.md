@@ -2,7 +2,7 @@
 
 **Play it:** https://mihirsuthar9978.github.io/wirelab/
 
-A 3D game in the browser: wire a microcontroller, choose code blocks, then press **Power** to see whether the gadget works. It has three levels: blink an LED, a button with a pull-up, and a distance sensor that opens a servo gate. It works on desktop, tablet and phone.
+A 3D game in the browser: wire a microcontroller, choose code blocks, then press **Power** to see whether the gadget works. It has nine levels: blink an LED, a button with a pull-up, a distance sensor that opens a servo gate, a toggle lamp with debounce, a button-held gate, a parking alarm, a servo sweep, a gate toggle, and a reverse beeper with a passive buzzer. Each level lists its steps under the mission. It works on desktop, tablet and phone.
 
 - **Controls (desktop):** click a pin, then another pin, to run a wire. Click a wire to remove it. Drag to rotate, scroll to zoom, and hover a pin to see what it does.
 - **Controls (touch):** tap a pin, then another pin. Tap a wire to remove it. Drag to rotate, pinch to zoom, and tap a pin to see its name.

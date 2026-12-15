@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeWires, check } from './levels.js';
+import { normalizeWires, check, LEVELS } from './levels.js';
 
 const L1_OK = [['D13', 'R1.a'], ['R1.b', 'LED.anode'], ['LED.cathode', 'GND']];
 const BLINK = ['d13_high', 'wait500', 'd13_low', 'wait500'];
@@ -187,4 +187,93 @@ test('D13 to 5V names 5V, not GND', () => {
 test('level1 program must be exactly on, wait, off, wait', () => {
   fails(0, L1_OK, ['d13_high', 'd13_low', 'wait500', 'd13_low', 'wait500'], 'led-dark', /Program/);
   fails(0, L1_OK, ['d13_high', 'wait500', 'd13_low', 'd13_high', 'wait500'], 'led-dark', /Program/);
+});
+
+const BTN = [['D2', 'BTN.a'], ['BTN.b', 'GND']];
+const TOGGLE = ['d2_pullup', 'on_press_flip', 'wait20'];
+
+test('level4 toggle passes', () => {
+  assert.deepEqual(check(3, [...L1_OK, ...BTN], TOGGLE), { ok: true, effect: 'led-toggle', hint: '' });
+});
+
+test('level4 hold-only program and missing debounce fail', () => {
+  fails(3, [...L1_OK, ...BTN], ['d2_pullup', 'if_low'], 'led-dark', /only while held/);
+  fails(3, [...L1_OK, ...BTN], ['d2_pullup', 'on_press_flip'], 'led-dark', /Program/);
+  fails(3, L1_OK, TOGGLE, 'led-dark', /between D2 and GND/);
+});
+
+const SERVO = [['SV.sig', 'D9'], ['SV.vcc', '5V'], ['SV.gnd', 'GND']];
+const L5_PROG = ['d2_pullup', 'if_low_servo'];
+
+test('level5 gate button passes', () => {
+  assert.deepEqual(check(4, [...BTN, ...SERVO], L5_PROG), { ok: true, effect: 'gate-on-press', hint: '' });
+});
+
+test('level5 mistakes fail', () => {
+  fails(4, SERVO, L5_PROG, 'gate-stuck', /between D2 and GND/);
+  fails(4, [...BTN, ...SERVO.slice(1)], L5_PROG, 'gate-stuck', /isn't on D9/);
+  fails(4, [...BTN, ...SERVO], ['d2_pullup', 'servo90'], 'gate-stuck', /only while the button/);
+  fails(4, [...BTN, ...SERVO], ['d2_pullup', 'if_high_servo'], 'gate-stuck', /pressed reads LOW/);
+  fails(4, [...BTN, ...SERVO, ['D2', 'D9']], L5_PROG, 'short');
+});
+
+const SENSOR = L3_OK.slice(0, 4);
+const L6_PROG = ['read_dist', 'if_close_led'];
+
+test('level6 parking alarm passes', () => {
+  assert.deepEqual(check(5, [...SENSOR, ...L1_OK], L6_PROG), { ok: true, effect: 'led-on-close', hint: '' });
+});
+
+test('level6 mistakes fail', () => {
+  fails(5, SENSOR, L6_PROG, 'led-dark', /isn't closed/);
+  fails(5, [...SENSOR.slice(1), ...L1_OK], L6_PROG, 'led-dark', /no power/);
+  fails(5, [...SENSOR, ...L1_OK], ['read_dist', 'd13_high'], 'led-dark', /only when something is close/);
+  fails(5, [...SENSOR, ['D13', 'LED.anode'], ['LED.cathode', 'GND']], L6_PROG, 'led-burnt');
+});
+
+test('level7 sweep passes from either end', () => {
+  assert.equal(check(6, SERVO, ['servo0', 'wait500', 'servo90', 'wait500']).effect, 'gate-sweep');
+  assert.equal(check(6, SERVO, ['servo90', 'wait500', 'servo0', 'wait500']).ok, true);
+});
+
+test('level7 mistakes fail', () => {
+  fails(6, SERVO, ['servo0', 'servo90'], 'gate-stuck', /needs time/);
+  fails(6, SERVO, ['servo90', 'wait500'], 'gate-stuck', /Program/);
+  fails(6, SERVO.slice(1), ['servo0', 'wait500', 'servo90', 'wait500'], 'gate-stuck', /isn't on D9/);
+});
+
+const L8_PROG = ['d2_pullup', 'on_press_flip_servo', 'wait20'];
+
+test('level8 gate toggle passes', () => {
+  assert.deepEqual(check(7, [...BTN, ...SERVO], L8_PROG), { ok: true, effect: 'gate-toggle', hint: '' });
+});
+
+test('level8 mistakes fail', () => {
+  fails(7, [...BTN, ...SERVO], ['d2_pullup', 'if_low_servo'], 'gate-stuck', /only while held/);
+  fails(7, [...BTN, ...SERVO], ['d2_pullup', 'on_press_flip_servo'], 'gate-stuck', /Program/);
+  fails(7, SERVO, L8_PROG, 'gate-stuck', /between D2 and GND/);
+});
+
+const BUZZ = [['BZ.pos', 'D9'], ['BZ.neg', 'GND']];
+const L9_PROG = ['read_dist', 'if_close_tone'];
+
+test('level9 reverse beeper passes', () => {
+  assert.deepEqual(check(8, [...SENSOR, ...BUZZ], L9_PROG), { ok: true, effect: 'buzz-on-close', hint: '' });
+});
+
+test('level9 mistakes fail', () => {
+  fails(8, [...SENSOR, ['BZ.pos', 'GND'], ['BZ.neg', 'D9']], L9_PROG, 'buzz-silent', /backwards/);
+  fails(8, SENSOR, L9_PROG, 'buzz-silent', /\+ to D9/);
+  fails(8, [...SENSOR.slice(1), ...BUZZ], L9_PROG, 'buzz-silent', /no power/);
+  fails(8, [...SENSOR, ...BUZZ], ['read_dist', 'if_close_d9'], 'buzz-silent', /tone\(\)/);
+  fails(8, [...SENSOR, ...BUZZ], ['read_dist', 'tone_on'], 'buzz-silent', /only when something is close/);
+  fails(8, [...SENSOR, ...BUZZ, ['D9', 'GND']], L9_PROG, 'short');
+});
+
+test('every level has instructions', () => {
+  for (const L of LEVELS) assert.ok(L.steps?.length >= 2, `level ${L.id} has no steps`);
+});
+
+test('every level part has a tip beside it', () => {
+  for (const L of LEVELS) for (const p of L.parts) assert.ok(L.tips?.[p], `level ${L.id} part ${p} has no tip`);
 });
